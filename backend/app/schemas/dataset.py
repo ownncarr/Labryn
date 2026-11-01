@@ -79,8 +79,10 @@ class DatasetProfile(BaseModel):
     columns: list[ColumnProfile] = Field(default_factory=list)
     previewRows: list[dict[str, Any]] = Field(default_factory=list)
     targetCandidate: str | None = None
+    declaredExcludedColumns: list[str] = Field(default_factory=list)
+    declaredSchemaSource: str = ""
     #: WHICH RULE produced `targetCandidate`: "keyword", "keyword_substring",
-    #: "positional_guess" or "none". A closed vocabulary of four strings, so it
+    #: "positional_guess", "sidecar_declaration" or "none". A closed vocabulary, so it
     #: is safe in front of a model. It exists because the positional fallback
     #: names a target on every file that has columns at all, and a reader that
     #: cannot tell that pick from a keyword hit will pre-register research

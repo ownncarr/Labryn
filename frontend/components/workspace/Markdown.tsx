@@ -152,7 +152,7 @@ export const Markdown: React.FC<{ text: string; className?: string }> = ({
   // which is optical: a mono face at the same px reads larger than the text
   // around it). Anything that adds a fourth measure to this component is the
   // thing that made a reply look assembled from three different documents.
-  <div className={`space-y-2 ${className}`}>
+  <div className={`min-w-0 space-y-2 [overflow-wrap:anywhere] ${className}`}>
     {/* Every prose surface in the product goes through here, so this is the
         cheapest place to guarantee no host filesystem path is ever printed. */}
     {parse(scrubPaths(text || '')).map((b, i) => {

@@ -37,8 +37,11 @@ assert.equal(mood({ ...base, running: true, streamState: 'lost' }).emote, 'troub
 // A question beats the run.
 assert.equal(mood({ ...base, running: true, pendingQuestion: true }).emote, 'asking');
 
-// A run with no step yet is planning, with the clock.
-const planning = mood({ ...base, running: true, sinceFrameSec: 12 });
+assert.equal(mood({ ...base, running: true }).caption, 'Starting the investigation');
+assert.equal(mood({ ...base, running: true }).detail, 'Waiting for the harness to confirm the run');
+
+// A connected run with no step yet is planning, with the clock.
+const planning = mood({ ...base, running: true, streamState: 'live', sinceFrameSec: 12 });
 assert.equal(planning.emote, 'thinking');
 assert.match(planning.detail ?? '', /12s since the harness last spoke/);
 

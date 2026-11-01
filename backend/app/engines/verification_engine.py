@@ -872,7 +872,9 @@ def _read_sample(path: Path, max_rows: int = READ_ROW_CAP) -> pd.DataFrame:
         return pd.read_json(path)
     if suffix == ".jsonl":
         return pd.read_json(path, lines=True, nrows=max_rows)
-    return pd.read_csv(path, sep="\t" if suffix == ".tsv" else ",", nrows=max_rows)
+    from app.engines.table_io import read_csv
+
+    return read_csv(path, nrows=max_rows)
 
 
 #: WHAT TO DO INSTEAD, when this channel cannot certify a block.

@@ -1166,14 +1166,22 @@ async def list_messages(project_id: str):
 
 @router.get("/{project_id}/artifacts")
 async def list_artifacts(project_id: str):
-    """The renderable figures this workspace's measured steps support.
-
-    The same derivation the chat route returns, so a reload shows what the
-    last turn showed. [] when nothing was measured, which is the common
-    case, and the client must render nothing rather than an empty shape.
-    """
+    """The workspace's current measured figures, matching a chat turn."""
     _require_project(project_id)
     return {"artifacts": _artifacts_for(project_id)}
+
+
+@router.get("/{project_id}/artifacts/history")
+async def artifact_history(project_id: str):
+    """Each chart turn's measured figure, for its persisted chat position."""
+    _require_project(project_id)
+    from app.engines import artifacts
+
+    try:
+        return {"artifacts": artifacts.for_transcript(store.project_steps(project_id))}
+    except Exception:
+        logger.warning("could not derive artifact history for %s", project_id, exc_info=True)
+        return {"artifacts": _artifacts_for(project_id)}
 
 
 @router.post("/{project_id}/messages")
@@ -1197,7 +1205,11 @@ async def add_message(project_id: str, req: MessageDto):
     # HARNESS says is redacted — a user pasting their own code into the
     # transcript is their text, and eating it would read as a broken product.
     content = req.content if req.role == "user" else redact_source(req.content)
-    return store.append_message(project_id, req.role, content, step_id=req.stepId)
+    saved = store.append_message(project_id, req.role, content, step_id=req.stepId)
+    if req.role == "user":
+        from app.engines import delivery_tasks
+        delivery_tasks.record_unread(project_id, saved["id"], content)
+    return saved
 
 
 @router.delete("/{project_id}/messages")
@@ -1233,7 +1245,12 @@ async def list_all_pipelines(limit: int = Query(50, ge=1, le=500)):
     Under /projects because it is workspace-scoped data; the literal segment is
     declared before "/{project_id}" so it is not read as a project id.
     """
-    return store.all_pipelines(limit=limit)
+    from app.api.pipelines import _public_step
+
+    return [
+        {**pipeline, "steps": [_public_step(step) for step in pipeline["steps"]]}
+        for pipeline in store.all_pipelines(limit=limit)
+    ]
 
 
 @router.get("/{project_id}/plans")
@@ -1301,6 +1318,54 @@ class FetchSourcesDto(BaseModel):
     urls: list[str]
 
 
+class ImportSourceDto(BaseModel):
+    url: str
+
+
+@router.post("/{project_id}/sources/import")
+async def import_project_source(project_id: str, req: ImportSourceDto):
+    from app.engines import acquire, extract, workspace_tools as wt
+    from app.engines import delivery_tasks
+    from app.engines.understanding import Intent
+    import uuid
+
+    if not store.get_project(project_id):
+        raise HTTPException(status_code=404, detail="Project not found")
+    request_id = f"source-{uuid.uuid4().hex[:12]}"
+    delivery_tasks.record_request(
+        project_id, request_id, f"Import source {req.url.strip()}",
+        [Intent("operate", f"Import source {req.url.strip()}", deliverable="source")],
+    )
+    try:
+        path, provenance = await asyncio.to_thread(acquire.download, req.url.strip(), project_id)
+        if Path(path).suffix.lower() in extract.SUPPORTED_SUFFIXES:
+            document = await asyncio.to_thread(extract.read_document, path, project_id=project_id)
+            if not document.get("ok"):
+                raise HTTPException(status_code=422, detail=document.get("error") or "Document unreadable")
+            delivery_tasks.record_imported_source(project_id, request_id, path)
+            return {
+                "kind": "document",
+                "path": wt.relative_in_project(project_id, path),
+                "summary": document.get("summary") or "",
+                "provenance": provenance.to_dict(),
+            }
+        profile = await asyncio.to_thread(acquire.verify, path)
+        store.upsert_project(
+            project_id,
+            dataset_path=path,
+            dataset_profile={**profile, "provenance": provenance.to_dict()},
+        )
+        delivery_tasks.record_imported_source(project_id, request_id, path)
+        return {
+            "kind": "dataset",
+            "path": wt.relative_in_project(project_id, path),
+            "profile": profile,
+            "provenance": provenance.to_dict(),
+        }
+    except acquire.AcquisitionError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from None
+
+
 @router.post("/{project_id}/sources/fetch")
 async def fetch_sources(project_id: str, req: FetchSourcesDto):
     """Download, verify and attach approved links.
@@ -1317,10 +1382,25 @@ async def fetch_sources(project_id: str, req: FetchSourcesDto):
     if not urls:
         raise HTTPException(status_code=400, detail="No links given")
 
+    from app.engines import delivery_tasks
+    from app.engines.understanding import Intent
+    import uuid
+
+    request_id = delivery_tasks.approved_request_id(project_id, urls)
+    if not request_id:
+        request_id = f"source-{uuid.uuid4().hex[:12]}"
+        ask = "Fetch and attach approved sources: " + ", ".join(urls)[:300]
+        delivery_tasks.record_request(
+            project_id, request_id, ask,
+            [Intent("operate", ask, deliverable="source")],
+        )
     verified, failed = await asyncio.to_thread(fetch_approved, urls, project_id)
+    delivery_tasks.record_approved_source(project_id, urls, verified, request_id=request_id)
+    pending = store.latest_socratic(project_id, "pending_deliverable") or {}
     return {
         "attached": [c.to_dict() for c in verified],
         "failed": [c.to_dict() for c in failed],
+        "resumePrompt": str(pending.get("task") or "") if verified else "",
     }
 
 
@@ -1355,6 +1435,14 @@ async def get_task_ledger(project_id: str, runId: str | None = None):
         raise HTTPException(status_code=400, detail=str(e))
 
 
+@router.get("/{project_id}/deliverables")
+async def get_delivery_tasks(project_id: str):
+    from app.engines import delivery_tasks
+
+    _require_project(project_id)
+    return delivery_tasks.verify(project_id)
+
+
 @router.get("/{project_id}/reproduction")
 async def get_reproduction(project_id: str):
     """The reproduction protocol: every claim registered, and what became of it.
@@ -1377,9 +1465,6 @@ async def get_reproduction(project_id: str):
     """
     _require_project(project_id)
     from app.engines import reproduce as rp
-    from app.engines import workspace_tools as wt
-    from app.engines.extract import SUPPORTED_SUFFIXES
-
     protocol = rp.load(project_id)
     out: dict[str, Any] = protocol.to_dict()
 
@@ -1388,11 +1473,7 @@ async def get_reproduction(project_id: str):
     # not provenance of the document, and inventing a filename for it here
     # would be exactly the kind of plausible detail this product refuses.
     try:
-        root = wt.project_root(project_id)
-        out["documents"] = sorted(
-            q.name for q in root.iterdir()
-            if q.is_file() and q.suffix.lower() in SUPPORTED_SUFFIXES
-        )
+        out["documents"] = rp.source_documents(project_id)
     except Exception:  # pragma: no cover - unreadable workspace
         out["documents"] = []
 
@@ -1835,12 +1916,17 @@ def _render_candidates(candidates: list[Any]) -> str:
     list itself stays deterministic, because a list of real URLs with real sizes
     is data, not copy, and the model must not paraphrase a link.
     """
+    from urllib.parse import urlsplit
+
     lines = []
     for c in candidates:
         pr = c.provenance
         size = f", ~{pr.sizeBytes / 1024:.0f} KB" if pr and pr.sizeBytes else ""
         if c.error:
-            lines.append(f"- {c.url} — did not respond ({_why_it_failed(c.error)})")
+            host = urlsplit(c.url).netloc or c.url
+            title = str(c.title or "").strip()
+            label = title if title and "://" not in title and len(title) <= 90 else host
+            lines.append(f"- {label} ({host}) — {_why_it_failed(c.error)}")
         else:
             lines.append(
                 f"- **{c.title}**{size} — {c.why or 'no description given'}  "
@@ -2139,6 +2225,15 @@ def _choose_chart_axes(
     x = _mentioned_column(
         message, profile, numeric=False, prior=prior, exclude=exclude
     )
+    if not x:
+        blocked = set(exclude)
+        groupable = [
+            str(col.get("name")) for col in columns
+            if col.get("type") == "numeric"
+            and 1 < int(col.get("distinctCount") or 0) <= _BAR_GROUP_CAP
+            and str(col.get("name") or "") not in blocked
+        ]
+        x = visualization.first_mentioned(message, groupable)
     if not x:
         for col in columns:
             name = str(col.get("name") or "")
@@ -2852,7 +2947,7 @@ async def chat(project_id: str, req: ChatDto):
         # the interface somewhere else entirely.
         raise HTTPException(status_code=409, detail=refusal)
 
-    from app.engines import boundaries, context_engine, ethics, memory, run_ledger
+    from app.engines import boundaries, context_engine, delivery_tasks, ethics, memory, run_ledger
     from app.engines import workspace_tools as _wt
     from app.engines.acquire import discover
     from app.engines.boundaries import (
@@ -2895,6 +2990,8 @@ async def chat(project_id: str, req: ChatDto):
         raise HTTPException(status_code=404, detail="Project not found")
     profile = row.get("datasetProfile") or {}
     transcript = store.project_messages(project_id)
+    pending_kind = "pending_deliverable"
+    pending_delivery = store.latest_socratic(project_id, pending_kind) or {}
 
     # --- what this workspace durably knows -------------------------------
     # All four of these already existed and none of them reached the
@@ -2929,6 +3026,7 @@ async def chat(project_id: str, req: ChatDto):
 
     persisted = [store.append_message(project_id, "user", message)]
     user_message_id = persisted[0]["id"]
+    delivery_tasks.record_unread(project_id, user_message_id, message)
 
     # EVERYTHING THAT GOES IN THE PROMPT IS BUILT BEFORE THE BUDGET IS SET.
     #
@@ -2975,6 +3073,10 @@ async def chat(project_id: str, req: ChatDto):
     # an answer about the one they named.
     mentions = resolve_mentions(message, list_sources(project_id, profile))
     source_block = mentions.as_prompt_block()
+    workspace_block = (
+        "WHAT THIS WORKSPACE HOLDS ON DISK, read off it just now:\n"
+        + _wt.workspace_tree(project_id)
+    )
 
     # Resources the `/` picker attached. Same rule as `@name` mentions: one that
     # does not resolve is REPORTED, never quietly dropped, because a reply about
@@ -3007,13 +3109,43 @@ async def chat(project_id: str, req: ChatDto):
         store.save_socratic(project_id, _clarify.STORE_KIND, {})
         await _progress(project_id, "picking up where that question left off")
 
-    direct_chart = _direct_chart_step(
+    direct_chart = None if turn_mode == converse_modes.TURN_DISCUSS else _direct_chart_step(
         project_id,
         effective_message,
         row,
         prior_text=_prior_user_turns(transcript),
     )
     if direct_chart:
+        from app.engines.understanding import Intent
+        from dataclasses import replace
+
+        pending_id = str(pending_delivery.get("requestMessageId") or "")
+        pending_task = next((task for task in delivery_tasks.verify(project_id)["open"]
+                             if task.get("requestMessageId") == pending_id
+                             and task.get("proof") == "chart"), None)
+        direct_context = delivery_tasks.open_brief(
+            project_id, exclude_request_id=user_message_id,
+        )
+        reading = await asyncio.to_thread(
+            understand, effective_message,
+            has_dataset=bool(profile), dataset_summary=dataset_summary,
+            context_blocks=[direct_context] if direct_context else None,
+        )
+        intents = list(reading.intents) if reading.readable else []
+        chart_index = next((index for index, intent in enumerate(intents)
+                            if intent.deliverable == "chart"
+                            or visualization.wants_a_picture(intent.ask)), None)
+        if chart_index is None:
+            chart_index = len(intents)
+            intents.append(Intent("inspect", effective_message, deliverable="chart"))
+        if pending_task and not intents[chart_index].related_task_id:
+            intents[chart_index] = replace(
+                intents[chart_index], related_task_id=pending_task["id"],
+            )
+        related_ids = delivery_tasks.related_requests(project_id, user_message_id, intents)
+        delivery_tasks.record_request(project_id, user_message_id, message, intents)
+        if pending_delivery.get("task"):
+            store.save_socratic(project_id, pending_kind, {})
         boundary = check_export_request(
             "none",
             message,
@@ -3031,6 +3163,10 @@ async def chat(project_id: str, req: ChatDto):
         # part of the same sentence the success is in.
         for note in direct_chart.get("notes") or []:
             reply += f" {note}"
+        other_asks = [intent.ask for index, intent in enumerate(intents)
+                      if index != chart_index]
+        if other_asks:
+            reply += " I haven't completed the other requests yet: " + "; ".join(other_asks) + "."
         # THE REPLY RECORDS WHICH MEASUREMENT DREW THE PICTURE. `stepId` has
         # always been on this row and was always NULL here, so the transcript
         # — the copy that survives a reload — could not say which of a
@@ -3041,17 +3177,19 @@ async def chat(project_id: str, req: ChatDto):
         agent_message = store.append_message(
             project_id, "agent", reply, step_id=direct_chart.get("step"), offered=[]
         )
+        for request_id in {user_message_id} | related_ids:
+            delivery_tasks.link_response(project_id, request_id, agent_message["id"])
         persisted.append(agent_message)
         return {
             "projectId": project_id,
             "understanding": {
-                "restatement": message,
-                "userGoal": "Render a chart from the current dataset.",
-                "intents": [{"kind": "inspect", "ask": message}],
+                "restatement": reading.restatement if reading.readable else message,
+                "userGoal": reading.user_goal if reading.readable else "Render a chart from the current dataset.",
+                "intents": [{"kind": intent.kind, "ask": intent.ask} for intent in intents],
                 "responseKind": "inspect",
                 "reasoning": (
-                    "The user directly requested a chart over the attached data; "
-                    "the harness can measure and render that deterministically."
+                    "The chart was measured from the attached data. "
+                    "Other asks, if any, remain independent obligations."
                 ),
                 "needsDataset": True,
                 "topics": ["chart"],
@@ -3121,7 +3259,7 @@ async def chat(project_id: str, req: ChatDto):
     # reaching the sentence that talks about them. A turn naming a number this
     # file holds gets that number measured and handed to the writer, whatever
     # noun the user used for the shape they want it in.
-    _measured = _direct_chart_step(
+    _measured = None if turn_mode == converse_modes.TURN_DISCUSS else _direct_chart_step(
         project_id,
         effective_message,
         row,
@@ -3142,14 +3280,17 @@ async def chat(project_id: str, req: ChatDto):
     #: rows the question excluded. A reader who is not told that cannot tell it
     #: from the answer they asked for.
     measured_caveats = list((_measured or {}).get("notes") or [])
+    delivery_block = delivery_tasks.open_brief(
+        project_id, exclude_request_id=user_message_id,
+    )
 
     # The appended blocks plus the turn itself, charged on top of the consumer's
     # fixed system prompt. `understand` adds `USER MESSAGE:\n` to the message and
     # this is a reserve, so it is measured with the same estimator and rounded
     # up rather than modelled exactly.
     appended = [
-        b for b in (screening_block, program_block, source_block, refs_block,
-                    measured_block, effective_message) if b
+        b for b in (screening_block, program_block, source_block, workspace_block, refs_block,
+                    measured_block, delivery_block, effective_message) if b
     ]
     appended_tokens = sum(estimate_tokens(b) for b in appended) + 64
 
@@ -3168,7 +3309,15 @@ async def chat(project_id: str, req: ChatDto):
         budget_tokens=default_budget_tokens(consumer_reserve_tokens() + appended_tokens),
     )
     context_blocks = ctx.as_blocks()
-    for block in (screening_block, program_block, source_block, measured_block):
+    if pending_delivery.get("task"):
+        context_blocks.append(
+            "UNFINISHED USER REQUEST (not a completed artifact): "
+            + str(pending_delivery["task"])[:400]
+            + ". If this turn supplies a source or missing detail, continue that "
+            "request rather than treating the detail as a new objective."
+        )
+    for block in (screening_block, program_block, source_block, workspace_block,
+                  measured_block, delivery_block):
         if block:
             context_blocks.append(block)
 
@@ -3189,6 +3338,35 @@ async def chat(project_id: str, req: ChatDto):
         has_dataset=bool(profile),
         dataset_summary=dataset_summary,
         context_blocks=context_blocks,
+    )
+    from dataclasses import replace
+
+    continuing_delivery = bool(
+        pending_delivery.get("task") and u.continues_previous_task
+        and transcript and transcript[-1].get("role") == "agent"
+        and delivery_tasks.response_belongs_to(
+            project_id, str(pending_delivery.get("requestMessageId") or ""),
+            str(transcript[-1].get("id") or ""),
+        )
+    )
+    intents = list(u.intents)
+    fallback_id = str(pending_delivery.get("requestMessageId") or "")
+    fallback_task_id = ""
+    if continuing_delivery and len(intents) == 1 and fallback_id:
+        matching = next((task["id"] for task in delivery_tasks.verify(project_id)["open"]
+                         if task.get("requestMessageId") == fallback_id), "")
+        if matching and not intents[0].related_task_id:
+            intents[0] = replace(intents[0], related_task_id=matching)
+            fallback_task_id = matching
+    related_ids = delivery_tasks.related_requests(
+        project_id, user_message_id, intents, fallback_task_id=fallback_task_id,
+    )
+    new_tasks = delivery_tasks.record_request(
+        project_id, user_message_id, message, intents,
+        social=(u.method == "small_talk"),
+    )
+    delivery_request_id = user_message_id if new_tasks else (
+        next(iter(sorted(related_ids)), user_message_id)
     )
 
     # What they asserted, kept — before anything else can fail. This is the one
@@ -3352,6 +3530,13 @@ async def chat(project_id: str, req: ChatDto):
     the_plan = None
     offered: list[dict[str, Any]] | None = None
     brief: list[str] = []
+    if continuing_delivery:
+        brief.append(
+            "The user's unfinished request is: "
+            + str(pending_delivery["task"])[:400]
+            + ". This turn supplies a detail for that request. Do not call a "
+            "source search or recommendation the requested deliverable."
+        )
     refusals = [p for p in parts if p.kind == "refusal"]
     if refusals:
         brief.append(
@@ -3409,7 +3594,8 @@ async def chat(project_id: str, req: ChatDto):
             f"Approach: {(the_plan.get('approach') or '')[:300]}"
         )
 
-    if "sources" not in suppressed and (u.asks_to_fetch_data or (u.needs_analysis and not profile)):
+    if "sources" not in suppressed and (u.asks_to_fetch_data or (u.needs_analysis and not profile)
+                                        or (continuing_delivery and not profile)):
         # PROPOSE, do not download. Fetching whatever the model recalled and
         # attaching it silently takes a decision that is the user's: it is
         # their workspace, their disk, and their judgement about which
@@ -3420,7 +3606,13 @@ async def chat(project_id: str, req: ChatDto):
         # 42 seconds of silence, measured. Probing is the slowest thing this
         # route does and the least obviously in progress.
         await _progress(project_id, "searching public data sources for that")
-        candidates = await asyncio.to_thread(discover, u.restatement or message)
+        source_query = u.source_query.strip()
+        if not source_query or len(source_query) > 180 or "?" in source_query:
+            source_query = " ".join(
+                part for part in (str(pending_delivery.get("task") or ""), message)
+                if part
+            )[:180] or message
+        candidates = await asyncio.to_thread(discover, source_query)
         offered = [c.to_dict() for c in candidates]
         reachable = [c for c in candidates if not c.error]
         listing = _render_candidates(candidates)
@@ -3447,7 +3639,11 @@ async def chat(project_id: str, req: ChatDto):
     # ...and a refusal that suppresses prose suppresses it however many other
     # intents the message carries. Counting intents was the bypass: prepending
     # "hi," to an export request made `len(u.intents)` 2 and the composer ran.
-    compose = "prose" not in suppressed and not (refusals and len(u.intents) <= 1)
+    compose = (
+        "prose" not in suppressed
+        and not (refusals and len(u.intents) <= 1)
+        and not (continuing_delivery and not profile and len(u.intents) == 1)
+    )
 
     spoken = None
     if compose:
@@ -3482,6 +3678,8 @@ async def chat(project_id: str, req: ChatDto):
             # ANSWERED blind is the defect this block exists to end.
             if measured_block:
                 composed_blocks.append(measured_block)
+            if delivery_block:
+                composed_blocks.append(delivery_block)
             composed_blocks.append(boundaries.pipeline_state_brief(project_id))
             # WHAT IS ON THE DISK, handed to the writer, beside the five blocks
             # already appended for exactly this reason. MEASURED: asked about
@@ -3498,10 +3696,7 @@ async def chat(project_id: str, req: ChatDto):
             # Bounded at 60 entries with the cut named, and it returns
             # "(workspace is empty)" on an empty project — which is the one
             # case the old reply got right and this keeps right.
-            composed_blocks.append(
-                "WHAT THIS WORKSPACE HOLDS ON DISK, read off it just now:\n"
-                + _wt.workspace_tree(project_id)
-            )
+            composed_blocks.append(workspace_block)
         # EVERYTHING written by a call that saw the work context is work
         # context. Scoping only the context OBJECT left three doors open: the
         # restatement, the per-intent asks and the clarifying question are all
@@ -3620,6 +3815,18 @@ async def chat(project_id: str, req: ChatDto):
     # figure was refused, the steps already carry it and that is a read path,
     # not another sentence here.
     shown = _artifacts_for(project_id)
+    delivery_task = (
+        str(pending_delivery["task"])
+        if continuing_delivery else message
+    )
+    chart_requested = visualization.wants_a_picture(delivery_task)
+    if chart_requested:
+        reason = (
+            "No verified dataset is attached yet; a source shortlist is not a chart."
+            if not profile else
+            "This turn did not produce a chart from the attached dataset."
+        )
+        parts.append(Part("status", f"The requested visualization has not been produced. {reason}"))
     if not shown and not small_talk:
         _refused = _refused_measurements(project_id)
         if _refused:
@@ -3661,6 +3868,7 @@ async def chat(project_id: str, req: ChatDto):
         # and before anything is executed. It used to be handed to the response
         # and dropped, which made "we predicted this in advance" unfalsifiable.
         plan_id = store.save_plan(project_id, the_plan, run_id=None)
+        delivery_tasks.link_plan(project_id, delivery_request_id, plan_id)
         the_plan = {**the_plan, "planId": plan_id}
 
     reply = "\n\n".join(p.text for p in parts if p.text.strip())
@@ -3677,6 +3885,8 @@ async def chat(project_id: str, req: ChatDto):
         agent_message = store.append_message(
             project_id, "agent", reply, offered=offered, conclusion=_kind)
         persisted.append(agent_message)
+        for request_id in ({user_message_id} if new_tasks else set()) | related_ids:
+            delivery_tasks.link_response(project_id, request_id, agent_message["id"])
         if gate:
             # Keyed on the message so the UI can explain a defaced or withheld
             # reply after a reload: project_messages joins it back on.
@@ -3708,6 +3918,13 @@ async def chat(project_id: str, req: ChatDto):
                 )
             except Exception:
                 logger.warning("could not journal the clarify question", exc_info=True)
+        if chart_requested:
+            store.save_socratic(project_id, pending_kind, {
+                "task": delivery_task,
+                "requestMessageId": delivery_request_id,
+            })
+        elif pending_delivery.get("task"):
+            store.save_socratic(project_id, pending_kind, {})
 
     return {
         "projectId": project_id,

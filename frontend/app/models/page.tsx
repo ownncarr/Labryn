@@ -245,11 +245,11 @@ export default function ModelsPage() {
           `RandomForestClassifier` in full, which the name already tells you.
           The reference stacks them: name in sans, estimator class in mono
           beneath, one column. */}
-      <td className="px-3 py-2.5">
+      <td className="px-3 py-2.5" data-label="Candidate">
         <div className="t-sm text-[var(--text-primary)]">{m.name}</div>
         <div className="t-mono text-[var(--text-faint)]">{m.algorithm}</div>
       </td>
-      <td className="px-3 py-2.5">
+      <td className="px-3 py-2.5" data-label="Score">
         <div className="flex items-center justify-end gap-2">
           {/* No bar at all where there is no score. An empty track beside the
               words "not run" is a bar claiming a magnitude of zero, and zero
@@ -279,11 +279,11 @@ export default function ModelsPage() {
           </span>
         </div>
       </td>
-      <td className="t-mono px-3 py-2.5 text-right text-[var(--text-muted)]">
+      <td className="t-mono px-3 py-2.5 text-right text-[var(--text-muted)]" data-label="Features">
         {m.featuresUsed ?? '—'}
       </td>
-      <td className="px-3 py-2.5">{computeCell(m, kind)}</td>
-      <td className="px-3 py-2.5">
+      <td className="px-3 py-2.5" data-label="Compute">{computeCell(m, kind)}</td>
+      <td className="px-3 py-2.5" data-label="Outcome">
         <span className={OUTCOME_TAG[kind]}>{kind}</span>
         {/* `scoreable: true` means the fitted artifact was KEPT and still
             exists on disk, so this row can score a new file — a run produced
@@ -301,7 +301,7 @@ export default function ModelsPage() {
           </span>
         )}
       </td>
-      <td className="t-xs whitespace-nowrap px-3 py-2.5 text-[var(--text-muted)]">
+      <td className="t-xs px-3 py-2.5 text-[var(--text-muted)]" data-label="Workspace">
         {m.projectName || m.projectId}
       </td>
     </tr>
@@ -586,14 +586,14 @@ export default function ModelsPage() {
                     </span>
                   )}
                 </div>
-                <div className="overflow-x-auto">
-                  <table className="tabular w-full min-w-[52rem] text-left">
+                <div className="min-w-0 overflow-x-hidden">
+                  <table className="responsive-model-table tabular w-full table-fixed text-left">
                     <thead>
                       <tr>
                         {headCells.map((h) => (
                           <th
                             key={h.label}
-                            className={`whitespace-nowrap px-3 pb-1.5 pt-2 align-bottom ${
+                            className={`px-3 pb-1.5 pt-2 align-bottom ${
                               h.right ? 'text-right' : ''
                             }`}
                           >
@@ -634,14 +634,14 @@ export default function ModelsPage() {
                       </span>
                     </div>
                   </div>
-                  <div className="overflow-x-auto">
-                    <table className="tabular w-full min-w-[52rem] text-left">
+                  <div className="min-w-0 overflow-x-hidden">
+                    <table className="responsive-model-table tabular w-full table-fixed text-left">
                       <tbody>
                         {refused.map((m, i) => (
                           <React.Fragment key={`ref-${m.projectId}-${m.id}-${i}`}>
                             {candidateRow(m, i, outcomeOf(m))}
                             <tr>
-                              <td colSpan={headCells.length} className="px-3 pb-2.5">
+                              <td colSpan={headCells.length} className="px-3 pb-2.5" data-label="Why refused">
                                 <p className="t-xs max-w-[110ch] text-[var(--text-muted)]">
                                   {m.rejectionReason ??
                                     'No reason was recorded for this refusal — the row carries a status and no sentence.'}

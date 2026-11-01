@@ -242,11 +242,13 @@ class DatasetSynthesisEngine:
 
     @staticmethod
     def _load(path: Path) -> pd.DataFrame:
+        from app.engines.table_io import read_csv
+
         suffix = path.suffix.lower()
         if suffix == ".csv":
-            return pd.read_csv(path)
+            return read_csv(path)
         if suffix == ".tsv":
-            return pd.read_csv(path, sep="\t")
+            return read_csv(path)
         if suffix == ".parquet":
             return pd.read_parquet(path)
         if suffix == ".jsonl":

@@ -61,7 +61,7 @@ const TABS: { id: Tab; label: string; icon: React.ElementType }[] = [
 ];
 
 export const SourcesPanel: React.FC = () => {
-  const { activeProject, updateDataset } = useLabryn();
+  const { activeProject, updateDataset, openFile } = useLabryn();
   const [tab, setTab] = useState<Tab>('source');
   const [tree, setTree] = useState<FolderNode[]>([]);
   /** Set when the tree could not be READ. "Nothing produced yet" and "I could
@@ -69,6 +69,9 @@ export const SourcesPanel: React.FC = () => {
   const [treeError, setTreeError] = useState<string | null>(null);
   const [loadingTree, setLoadingTree] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [sourceUrl, setSourceUrl] = useState('');
+  const [importing, setImporting] = useState(false);
+  const [sourceRevision, setSourceRevision] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [dragActive, setDragActive] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -127,7 +130,7 @@ export const SourcesPanel: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [projectId, stored?.fileName, tab]);
+  }, [projectId, stored?.fileName, tab, sourceRevision]);
 
   useEffect(() => {
     const attached = sources.find((s) => s.attached) ?? sources[0];
@@ -189,8 +192,10 @@ export const SourcesPanel: React.FC = () => {
     try {
       const { uploadDatasetToBackend } = await import('@/lib/api');
       const profile = await uploadDatasetToBackend(file, projectId);
-      updateDataset(profile);
+      if (!profile.referenceOnly) updateDataset(profile);
+      setSourceRevision((revision) => revision + 1);
       goToTab('source');
+      if (profile.referenceOnly) openFile({ path: `data/${profile.fileName}`, name: profile.fileName });
     } catch (e) {
       // "is the backend running?" was appended to EVERY error, including a
       // clean HTTP 400 in which the harness had just told the user exactly what
@@ -210,6 +215,35 @@ export const SourcesPanel: React.FC = () => {
       // to show. `goToTab('source')` only runs on success.
     } finally {
       setUploading(false);
+    }
+  };
+
+  const importUrl = async () => {
+    if (!projectId || !sourceUrl.trim()) return;
+    setImporting(true);
+    setError(null);
+    try {
+      const response = await fetch(`${API}/api/projects/${projectId}/sources/import`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: sourceUrl.trim() }),
+      });
+      if (!response.ok) {
+        const body = await response.json();
+        throw new Error(body.detail || `Import failed (HTTP ${response.status}).`);
+      }
+      const imported: { kind: string; path: string; profile?: DatasetProfile } = await response.json();
+      if (imported.profile) updateDataset(imported.profile);
+      setSourceUrl('');
+      setSourceRevision((revision) => revision + 1);
+      goToTab('source');
+      if (imported.kind === 'document') {
+        openFile({ path: imported.path, name: imported.path.split('/').pop() || imported.path });
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'The source could not be imported.');
+    } finally {
+      setImporting(false);
     }
   };
 
@@ -322,23 +356,27 @@ export const SourcesPanel: React.FC = () => {
                 </span>
                 <span className="empty-state-title">No source attached</span>
                 <p className="empty-state-body">
-                  Labrynn only reasons about data it has profiled. Attach a file and its
-                  columns become available to the agent.
+                  Add a paper, document, or dataset to this workspace.
                 </p>
                 <button
                   onClick={() => goToTab('upload')}
                   className="raised t-sm mt-1 rounded-[var(--radius)] px-2 py-1 text-[var(--text-secondary)]"
                 >
-                  Upload a dataset
+                  Add a source
                 </button>
               </div>
             ) : (
               <div className="space-y-2">
-                {(sources.length > 1 || !dataset) && (
+                {sources.length > 0 && (
                   <div className="space-y-1">
                     <div className="t-eyebrow px-1 pb-1">Sources in this workspace</div>
                     {sources.map((src) => (
-                      <div key={src.path} className="row-quiet ">
+                      <button
+                        key={src.path}
+                        type="button"
+                        onClick={() => openFile({ path: src.path, name: src.name })}
+                        className="row-quiet w-full text-left hover:bg-[var(--surface-2)]"
+                      >
                         <div className="flex items-baseline gap-2">
                           <span className="t-sm truncate text-[var(--text-secondary)]">
                             {src.name}
@@ -379,12 +417,12 @@ export const SourcesPanel: React.FC = () => {
                             {src.licence ? ` · ${src.licence}` : ''}
                           </div>
                         )}
-                      </div>
+                      </button>
                     ))}
                   </div>
                 )}
 
-                {dataset && (
+                {dataset && dataset.columnCount > 0 && (
                 <div className="raised flex items-center gap-2 rounded-[var(--radius)] px-2 py-2">
                   <FileSpreadsheet className="h-4 w-4 shrink-0 text-[var(--text-secondary)]" />
                   <div className="min-w-0 flex-1">
@@ -470,15 +508,15 @@ export const SourcesPanel: React.FC = () => {
                     </span>
                     <span className="empty-state-title">Nothing profiled yet</span>
                     <p className="empty-state-body">
-                      {sources.length === 1
-                        ? 'The file above is in this workspace but has not been read into columns — profiling is what makes it referenceable.'
-                        : 'These files are in this workspace but none has been read into columns yet.'}
+                      {sources.some((source) => /\.(pdf|docx)$/i.test(source.name))
+                        ? 'The paper is ready to read. Add its dataset to test the method.'
+                        : 'These files are here, but no dataset has been profiled yet.'}
                     </p>
                     <button
                       onClick={() => goToTab('upload')}
                       className="raised t-sm mt-1 rounded-[var(--radius)] px-2 py-1 text-[var(--text-secondary)]"
                     >
-                      Upload a dataset
+                      Add a source
                     </button>
                   </div>
                 ) : (
@@ -540,7 +578,7 @@ export const SourcesPanel: React.FC = () => {
                 setDragActive(false);
                 void upload(e.dataTransfer.files?.[0]);
               }}
-              className={`flex h-full min-h-[160px] flex-col items-center justify-center gap-2 rounded-[var(--radius-lg)] border border-dashed p-5 text-center transition-[background-color,border-color,transform] duration-200 ${
+              className={`flex min-h-[160px] flex-col items-center justify-center gap-2 rounded-[var(--radius-lg)] border border-dashed p-5 text-center transition-[background-color,border-color,transform] duration-200 ${
                 dragActive
                   ? 'scale-[1.01] border-[var(--accent)] bg-[var(--accent-dim)]'
                   : 'border-[var(--line-strong)]'
@@ -549,7 +587,7 @@ export const SourcesPanel: React.FC = () => {
               <input
                 ref={fileInputRef}
                 type="file"
-                accept=".csv,.tsv,.json,.jsonl,.parquet"
+                accept=".csv,.tsv,.data,.names,.json,.jsonl,.parquet,.pdf,.docx,.xlsx,.xlsm,.md,.txt"
                 className="hidden"
                 onChange={(e) => void upload(e.target.files?.[0])}
               />
@@ -577,10 +615,32 @@ export const SourcesPanel: React.FC = () => {
                     Browse files
                   </button>
                   <p className="t-mono text-[var(--text-faint)]">
-                    CSV · TSV · JSON · JSONL · Parquet
+                    Data, papers, and documents
                   </p>
                 </>
               )}
+            </div>
+          )}
+
+          {tab === 'upload' && (
+            <div className="mt-3 flex gap-2">
+              <input
+                type="url"
+                value={sourceUrl}
+                onChange={(event) => setSourceUrl(event.target.value)}
+                onKeyDown={(event) => { if (event.key === 'Enter') void importUrl(); }}
+                placeholder="Or paste a direct paper or dataset URL"
+                aria-label="Source URL"
+                className="field min-w-0 flex-1 px-2 py-1"
+              />
+              <button
+                type="button"
+                onClick={() => void importUrl()}
+                disabled={importing || !sourceUrl.trim()}
+                className="raised t-sm rounded-[var(--radius)] px-3 py-1 disabled:opacity-50"
+              >
+                {importing ? 'Fetching…' : 'Fetch'}
+              </button>
             </div>
           )}
 

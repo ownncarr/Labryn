@@ -176,3 +176,105 @@ def test_the_preview_endpoint_accepts_the_suffix():
     """Writing state to files is pointless if the UI cannot show it."""
     from app.api.workspace import _TEXT_SUFFIXES
     assert wf.SUFFIX in _TEXT_SUFFIXES
+
+
+def test_research_state_is_readable_but_not_downloadable(pid):
+    from fastapi.testclient import TestClient
+
+    from app import store
+    from app.main import app
+
+    store.upsert_project(pid, name="Research state")
+    wf.write(pid, "user_intent", {"question": "What changed?"})
+    client = TestClient(app)
+    path = wf.filename_for("user_intent")
+
+    preview = client.get(f"/api/workspace/{pid}/file", params={"path": path})
+    assert preview.status_code == 200
+    assert json.loads(preview.json()["content"])["body"]["question"] == "What changed?"
+    assert client.get(f"/api/workspace/{pid}/download", params={"path": path}).status_code == 403
+
+
+def test_file_preview_distinguishes_agent_authorship_from_verification(pid, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app import store
+    from app.main import app
+
+    store.upsert_project(pid, name="Authorship")
+    reports = wf.project_dir(pid) / "reports"
+    reports.mkdir(parents=True)
+    (reports / "analysis.md").write_text("A claim the agent wrote.")
+    (reports / "user-note.md").write_text("A note the user supplied.")
+    monkeypatch.setattr(
+        store, "authored_by_earlier_runs", lambda project_id: {"reports/analysis.md"}
+    )
+    client = TestClient(app)
+    authored = client.get(f"/api/workspace/{pid}/file", params={"path": "reports/analysis.md"})
+    supplied = client.get(f"/api/workspace/{pid}/file", params={"path": "reports/user-note.md"})
+    assert authored.status_code == supplied.status_code == 200
+    assert authored.json()["agentAuthored"] is True
+    assert supplied.json()["agentAuthored"] is False
+
+
+def test_paper_preview_is_inline_and_stays_inside_workspace(pid):
+    from fastapi.testclient import TestClient
+
+    from app import store
+    from app.main import app
+
+    store.upsert_project(pid, name="Paper reading")
+    data = wf.project_dir(pid) / "data"
+    data.mkdir(parents=True, exist_ok=True)
+    (data / "study.pdf").write_bytes(b"%PDF-1.4\n%%EOF")
+    client = TestClient(app)
+
+    response = client.get(f"/api/workspace/{pid}/paper", params={"path": "data/study.pdf"})
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/pdf"
+    assert response.headers["content-disposition"].startswith("inline")
+    assert client.get(f"/api/workspace/{pid}/paper", params={"path": "../other/study.pdf"}).status_code == 403
+    assert client.get(f"/api/workspace/{pid}/paper", params={"path": wf.filename_for("user_intent")}).status_code in (404, 415)
+
+
+def test_plot_preview_serves_only_workspace_plot_images(pid):
+    from fastapi.testclient import TestClient
+
+    from app import store
+    from app.main import app
+
+    store.upsert_project(pid, name="Plot reading")
+    root = wf.project_dir(pid)
+    (root / "plots").mkdir(parents=True, exist_ok=True)
+    (root / "plots" / "chart.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    (root / "data").mkdir(exist_ok=True)
+    (root / "data" / "other.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    client = TestClient(app)
+
+    response = client.get(f"/api/workspace/{pid}/plot", params={"path": "plots/chart.png"})
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "image/png"
+    assert response.headers["content-disposition"].startswith("inline")
+    assert client.get(f"/api/workspace/{pid}/plot", params={"path": "data/other.png"}).status_code == 415
+    assert client.get(f"/api/workspace/{pid}/plot", params={"path": "../other/plots/chart.png"}).status_code == 403
+
+
+def test_word_preview_uses_document_reader(pid, monkeypatch):
+    from types import SimpleNamespace
+    from fastapi.testclient import TestClient
+
+    from app import store
+    from app.engines import extract
+    from app.main import app
+
+    store.upsert_project(pid, name="Word reading")
+    data = wf.project_dir(pid) / "data"
+    data.mkdir(parents=True, exist_ok=True)
+    (data / "study.docx").write_bytes(b"document")
+    monkeypatch.setattr(extract, "extract", lambda path: SimpleNamespace(
+        ok=True, text="Study method and results", method="docx", pages=[]))
+
+    response = TestClient(app).get(
+        f"/api/workspace/{pid}/document-text", params={"path": "data/study.docx"})
+    assert response.status_code == 200
+    assert response.json()["content"] == "Study method and results"

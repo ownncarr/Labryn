@@ -113,16 +113,10 @@ export const DataTable: React.FC<{ data: Parsed; name?: string }> = ({ data, nam
     [data]
   );
   const shown = data.rows.slice(0, MAX_ROWS);
-  // The first column stays on screen while the rest scrolls sideways when it
-  // is a KEY — every value distinct, none empty. A wide table whose identifier
-  // has scrolled off is a grid of numbers with no row names.
   const firstIsKey = useMemo(() => {
     const vals = data.rows.map((r) => r[0] ?? '');
     return vals.length > 1 && vals.every((v) => v !== '') && new Set(vals).size === vals.length;
   }, [data]);
-  // The gutter's width, so the key column knows where to stick. Digits of the
-  // largest row number plus the gutter's own padding, in the gutter's font.
-  const gutter = `calc(${String(shown.length).length}ch * 0.62 + var(--space-2) + var(--space-3) + 2px)`;
   const cellClass = (c: number, v: string | undefined) =>
     [
       numeric[c] ? 'text-right' : '',
@@ -133,15 +127,8 @@ export const DataTable: React.FC<{ data: Parsed; name?: string }> = ({ data, nam
       .join(' ');
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {/* BOTH AXES SCROLL, and the pane is the box: a fixed short height or
-          columns squeezed to fit are the two ways a data table ends up feeling
-          crammed, so neither is done. The header is sticky because a wide
-          table loses its meaning ten rows after the header leaves. */}
-      <div
-        className="min-h-0 flex-1 overflow-auto"
-        style={{ ['--data-table-gutter' as string]: gutter }}
-      >
-        <table className="data-table tabular">
+      <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden">
+        <table className="data-table tabular" data-stacked={data.header.length > 6}>
           <thead>
             <tr>
               <th className="data-table-index" aria-label="row" />
@@ -155,11 +142,11 @@ export const DataTable: React.FC<{ data: Parsed; name?: string }> = ({ data, nam
           <tbody>
             {shown.map((r, ri) => (
               <tr key={ri}>
-                <td className="data-table-index">{ri + 1}</td>
-                {data.header.map((_, c) => {
+                <td className="data-table-index" data-label="Row">{ri + 1}</td>
+                {data.header.map((header, c) => {
                   const v = r[c];
                   return (
-                    <td key={c} className={cellClass(c, v)}>
+                    <td key={c} data-label={header || '(unnamed)'} className={cellClass(c, v)}>
                       {v === undefined ? '—' : v === '' ? '∅' : v}
                     </td>
                   );

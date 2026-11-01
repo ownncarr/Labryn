@@ -11,14 +11,60 @@ registration is the integration pass's one-line change and these tests must
 prove the routes work before it lands.
 """
 import pytest
+import asyncio
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app import store
-from app.api.pipelines import router as pipelines_router
-from app.engines.pipeline_engine import PipelineEngine
+from app.api.pipelines import _public_pipeline, _public_step, router as pipelines_router
+from app.api.projects import list_all_pipelines
+from app.engines.pipeline_engine import PipelineEngine, PipelineStep
 
 pytestmark = pytest.mark.slow
+
+
+def test_public_step_keeps_graph_edges_without_exposing_arguments():
+    step = _public_step({
+        "capability": "sandbox_execute_python",
+        "args": {"code": "print('private generated source')"},
+        "label": "Compare groups",
+        "bindings": ["DATASET"],
+        "nodeId": "compare",
+        "nodeKind": "measure",
+        "needs": ["clean", "baseline"],
+    })
+    assert step["nodeId"] == "compare"
+    assert step["nodeKind"] == "measure"
+    assert step["needs"] == ["clean", "baseline"]
+    assert "args" not in step
+
+
+def test_pipeline_without_source_run_does_not_claim_investigation_completeness():
+    row = {
+        "pipeline_id": "pl-example", "version": 1, "project_id": "proj-example",
+        "name": "Designed method", "created_at": "2026-01-01",
+        "steps": [{"capability": "dataset_profile", "args": {}}],
+        "dropped": [], "provenance": None,
+    }
+    public = _public_pipeline(row)
+    assert "unknown" in public["completeness"]
+    assert "Every step of the investigation" not in public["completeness"]
+
+
+def test_all_pipelines_uses_the_same_public_step_contract(monkeypatch):
+    monkeypatch.setattr(store, "all_pipelines", lambda limit: [{
+        "pipelineId": "pl-test",
+        "steps": [{
+            "capability": "sandbox_execute_python",
+            "args": {"code": "print('private generated source')"},
+            "nodeId": "measure",
+            "nodeKind": "measure",
+            "needs": ["source"],
+        }],
+    }])
+    row = asyncio.run(list_all_pipelines(limit=10))[0]
+    assert row["steps"][0]["needs"] == ["source"]
+    assert "args" not in row["steps"][0]
 
 
 @pytest.fixture()
@@ -71,11 +117,152 @@ def test_the_full_loop_save_list_run_on_new_data(client, project, temp_workspace
     second = client.post(f"/api/pipelines/{pipeline_id}/run",
                          json={"datasetPath": "data/new.csv"}).json()
     assert first["status"] == "complete" and second["status"] == "complete"
+    assert first["answerStatus"] == second["answerStatus"] == "not_declared"
     assert "ROWS 600" in first["results"][0]["output"]["stdout"]
     assert "ROWS 50" in second["results"][0]["output"]["stdout"]
 
     runs = client.get(f"/api/pipelines/{pipeline_id}/runs").json()
     assert len(runs) == 2
+
+
+def test_a_pipeline_without_dataset_bindings_runs_without_a_dummy_file(client, project):
+    pipeline_id = PipelineEngine.save(project, "no seed file", [
+        PipelineStep(capability="sandbox_execute_python", args={"code": "print('ready')"}),
+    ])
+    response = client.post(f"/api/pipelines/{pipeline_id}/run", json={})
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == "complete"
+
+
+def test_project_pipeline_list_scopes_and_redacts_steps(client, project):
+    own = PipelineEngine.save(project, "own", [
+        PipelineStep(capability="sandbox_execute_python", args={"code": "print('private')"}),
+    ])
+    store.upsert_project("projother", name="other")
+    PipelineEngine.save("projother", "other", [
+        PipelineStep(capability="sandbox_execute_python", args={"code": "print('other')"}),
+    ])
+    response = client.get(f"/api/projects/{project}/pipelines")
+    assert response.status_code == 200
+    assert [row["pipelineId"] for row in response.json()] == [own]
+    assert "args" not in response.json()[0]["steps"][0]
+
+
+def test_async_pipeline_start_persists_run_and_rejects_late_controls(client, project):
+    pipeline_id = PipelineEngine.save(project, "run", [
+        PipelineStep(capability="sandbox_execute_python", args={"code": "print('ready')"}),
+    ])
+    started = client.post(f"/api/pipelines/{pipeline_id}/start", json={"projectId": project})
+    assert started.status_code == 202, started.text
+    run_id = started.json()["runId"]
+    saved = store.get_pipeline_run(run_id)
+    assert saved is not None and saved["status"] == "complete"
+    assert saved["results"][0]["ok"] is True
+    late = client.post(f"/api/pipelines/{pipeline_id}/runs/{run_id}/control", json={"action": "pause"})
+    assert late.status_code == 409
+
+
+def test_controlled_pipeline_can_pause_then_resume(client, project):
+    import concurrent.futures
+    import time
+
+    pipeline_id = PipelineEngine.save(project, "pausable", [
+        PipelineStep(capability="sandbox_execute_python", args={"code": "print('ready')"}),
+    ])
+    run_id = "plrun-pause-test"
+    store.set_pipeline_control(run_id, "paused")
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
+        future = executor.submit(PipelineEngine.run, pipeline_id, run_id=run_id, controlled=True)
+        try:
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline:
+                recorded = store.get_pipeline_run(run_id)
+                if recorded and recorded["status"] == "paused":
+                    break
+                time.sleep(0.05)
+            assert recorded and recorded["status"] == "paused"
+            assert recorded["stepsRun"] == 0
+        finally:
+            store.set_pipeline_control(run_id, "running")
+        assert future.result(timeout=10)["status"] == "complete"
+
+
+def test_controlled_pipeline_stop_skips_unstarted_steps(client, project):
+    pipeline_id = PipelineEngine.save(project, "stoppable", [
+        PipelineStep(capability="sandbox_execute_python", args={"code": "print('should not run')"}),
+    ])
+    run_id = "plrun-stop-test"
+    store.set_pipeline_control(run_id, "stopped")
+    summary = PipelineEngine.run(pipeline_id, run_id=run_id, controlled=True)
+    assert summary["status"] == "stopped"
+    assert summary["stepsRun"] == 0
+    assert summary["answerStatus"] == "not_produced"
+
+
+def test_pipeline_execution_and_declared_answer_are_separate(client, project):
+    pipeline_id = PipelineEngine.save(project, "named result", [
+        PipelineStep(
+            capability="sandbox_execute_python",
+            args={"code": (
+                "print('<<<LABRYNN_RESULT>>>{\"value\": 7}<<<END>>>')"
+            )},
+        ),
+    ])
+    missing = PipelineEngine.run(
+        pipeline_id, output_spec={"step": 0, "key": "absent", "kind": "number"}
+    )
+    measured = PipelineEngine.run(
+        pipeline_id, output_spec={"step": 0, "key": "value", "kind": "number"}
+    )
+    assert missing["status"] == measured["status"] == "complete"
+    assert missing["answerStatus"] == "not_produced"
+    assert measured["answerStatus"] == "produced"
+    assert measured["outputValue"]["value"] == 7
+
+
+def test_a_dataset_bound_pipeline_still_refuses_a_missing_file(client, project, temp_workspace):
+    original = _csv(temp_workspace, project, "bound.csv", 2)
+    pipeline_id = _pipeline(project, original)
+    response = client.post(f"/api/pipelines/{pipeline_id}/run", json={})
+    assert response.status_code == 200
+    assert response.json()["status"] == "failed"
+    assert "no dataset" in str(response.json()).lower()
+
+
+def test_a_run_cannot_silently_ignore_the_selected_workspace(client, project, temp_workspace):
+    original = _csv(temp_workspace, project, "bound.csv", 2)
+    pipeline_id = _pipeline(project, original)
+    response = client.post(f"/api/pipelines/{pipeline_id}/run", json={
+        "projectId": "another-workspace", "datasetPath": "data/bound.csv",
+    })
+    assert response.status_code == 409
+    assert "workspace" in response.json()["detail"].lower()
+    assert store.pipeline_runs(pipeline_id) == []
+
+
+def test_a_named_node_input_rebinds_without_a_seed_dataset(client, project, temp_workspace):
+    _csv(temp_workspace, project, "first.csv", 2)
+    _csv(temp_workspace, project, "second.csv", 5)
+    code = (
+        "import pandas as pd\n"
+        "print('ROWS', len(pd.read_csv('${INPUT:read}')))\n"
+    )
+    pipeline_id = PipelineEngine.save(project, "named input", [
+        PipelineStep(
+            capability="sandbox_execute_python", args={"code": code},
+            bindings=["INPUT:read"], node_id="read",
+        ),
+    ])
+    first = client.post(f"/api/pipelines/{pipeline_id}/run", json={
+        "projectId": project, "inputs": {"read": "data/first.csv"},
+    })
+    second = client.post(f"/api/pipelines/{pipeline_id}/run", json={
+        "projectId": project, "inputs": {"read": "data/second.csv"},
+    })
+    assert first.status_code == 200 and second.status_code == 200
+    assert first.json()["status"] == second.json()["status"] == "complete", first.json()["results"][0]["error"]
+    assert "ROWS 2" in first.json()["results"][0]["output"]["stdout"]
+    assert "ROWS 5" in second.json()["results"][0]["output"]["stdout"]
 
 
 def test_an_agent_written_code_step_replays_on_new_data_over_http(
@@ -254,7 +441,7 @@ def test_a_model_with_no_artifact_says_so_rather_than_pretending(client, project
 
     res = client.post(f"/api/saved-models/{model_id}/score", json={"datasetPath": "data/x.csv"})
     assert res.status_code == 409
-    assert "no fitted artifact" in res.json()["detail"]
+    assert "saved pipelines" in res.json()["detail"]
 
 
 def test_two_projects_sharing_a_run_id_do_not_collide(client, project, temp_workspace):
@@ -314,7 +501,7 @@ def test_reopening_a_run_in_its_own_project_is_still_a_no_op(client, project):
     assert [m["id"] for m in store.project_models(project)] == [f"{project}:e1"]
 
 
-def test_a_saved_model_scores_a_new_file_over_http(client, project, temp_workspace):
+def test_a_saved_model_requires_a_pipeline_to_score(client, project, temp_workspace):
     import numpy as np
     import pandas as pd
 
@@ -352,10 +539,6 @@ def test_a_saved_model_scores_a_new_file_over_http(client, project, temp_workspa
                       json={"datasetPath": "data/unseen.csv",
                             "outputPath": "data/scored.csv",
                             "projectId": project})
-    assert res.status_code == 200, res.text
-    body = res.json()
-    assert body["rowsScored"] == 20
-    assert body["predictionsWritten"] is True
-    scored = pd.read_csv(temp_workspace / project / "data" / "scored.csv")
-    assert len(scored) == 20
-    assert any(c.startswith("predicted_") for c in scored.columns)
+    assert res.status_code == 409, res.text
+    assert "saved pipelines" in res.json()["detail"]
+    assert not (temp_workspace / project / "data" / "scored.csv").exists()

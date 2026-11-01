@@ -26,6 +26,7 @@ from app.engines.data_engine import (
     DataTransformer,
     TransformError,
     _safe_arithmetic,
+    transform_dataset,
 )
 
 
@@ -142,6 +143,42 @@ def test_int_wrapped_comparison_is_a_safe_indicator_shortcut(surveillance):
     out, note = derive(surveillance, name="older_region", expression="int(pct_over_65 > 20)")
     assert out["older_region"].tolist() == [0, 1, 0, 1]
     assert "older_region = int(pct_over_65 > 20)" in note
+
+
+def test_absolute_error_and_root_mean_square_are_safe_arithmetic():
+    frame = pd.DataFrame({"actual": [3.0, 4.0], "predicted": [2.0, 6.0]})
+    absolute, _ = derive(frame, name="absolute_error",
+                         expression="abs(predicted - actual)")
+    rooted, _ = derive(frame, name="rooted_squared_error",
+                       expression="sqrt((predicted - actual) ** 2)")
+    assert absolute["absolute_error"].tolist() == [1.0, 2.0]
+    assert rooted["rooted_squared_error"].tolist() == [1.0, 2.0]
+
+
+def test_absolute_error_flows_into_a_measured_aggregate(tmp_path):
+    source = tmp_path / "predictions.csv"
+    pd.DataFrame({"actual": [3.0, 4.0], "predicted": [2.0, 6.0]}).to_csv(
+        source, index=False)
+    result = transform_dataset(str(source), [
+        {"op": "derive", "name": "absolute_error",
+         "expression": "abs(predicted - actual)"},
+        {"op": "aggregate", "agg": {"absolute_error": "mean"}},
+    ], persist=False)
+    assert result["rowsIn"] == 2
+    assert result["result"][0]["absolute_error"] == pytest.approx(1.5)
+    assert result["outputPath"] == ""
+
+
+@pytest.mark.parametrize("expression", [
+    "abs(predicted, actual)",
+    "abs(predicted, other=actual)",
+    "sqrt.__globals__",
+    "sqrt(predicted).__class__",
+])
+def test_math_functions_do_not_open_other_calls_or_attributes(expression):
+    frame = pd.DataFrame({"actual": [3.0], "predicted": [2.0]})
+    with pytest.raises(TransformError):
+        derive(frame, name="unsafe", expression=expression)
 
 
 @pytest.mark.parametrize("expr", [

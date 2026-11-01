@@ -613,6 +613,15 @@ def test_a_downstream_that_recomputed_says_so_instead_of_claiming_it_did_not(db,
     assert "recomputed on" in after["staleReason"] and "still missing" in after["staleReason"]
 
 
+def test_subsecond_event_order_is_not_erased():
+    first = "2026-10-24 12:00:00.100000"
+    second = "2026-10-24 12:00:00.200000"
+    assert sig._parse(second) > sig._parse(first)
+    assert "has not been recomputed" not in sig._recompute_clause(
+        {"computed_at": second}, first
+    )
+
+
 @pytest.mark.slow
 def test_a_lost_input_can_be_dropped_and_the_signal_recovers(db, temp_workspace):
     """Twelve operations, none of which deleted a signal or an edge: a downstream

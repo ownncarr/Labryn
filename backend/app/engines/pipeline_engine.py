@@ -519,7 +519,9 @@ def _mentioned_paths(args: dict[str, Any]) -> set[str]:
 _FORMAT_PLACEHOLDER = re.compile(r"%[-+ #0-9.]*[sdrfgexi]|%\(")
 
 
-def _stale_data_paths(args: dict[str, Any], produced: set[str]) -> list[str]:
+def _stale_data_paths(
+    args: dict[str, Any], produced: set[str], bound_inputs: set[str] | None = None,
+) -> list[str]:
     """Data files this step names by a literal path that is NOT the dataset.
 
     This is the silent-staleness case and it is the worst one: the sandbox's cwd
@@ -538,11 +540,11 @@ def _stale_data_paths(args: dict[str, Any], produced: set[str]) -> list[str]:
     """
     code = _code_arg(args)
     mentioned = _mentioned_paths(args)
+    bound = {_norm_path(token) for token in bound_inputs or set()}
     if code:
-        # A bound dataset resolves to the token itself; that is the one path
-        # every step is entitled to read.
         mentioned |= {p for p in _code_read_paths(code)
-                      if DATASET_TOKEN.lower() not in p}
+                      if DATASET_TOKEN.lower() not in p and p not in bound}
+    mentioned -= bound
     return sorted(p for p in mentioned if p not in produced)
 
 
@@ -764,7 +766,7 @@ def _const_env(tree: ast.AST) -> dict[str, Any]:
     simple assignment (a loop target, a walrus, an augmented assign, a `with …
     as`), maps to None — UNKNOWN, not absent.
     """
-    env: dict[str, Any] = {}
+    env: dict[str, Any] = {"DATASET_PATH": DATASET_TOKEN}
 
     def bind(name: str, value: Any) -> None:
         if name in env and env[name] != value:
@@ -1523,6 +1525,22 @@ class PipelineEngine:
                 continue
             capability, arg_map = mapped
             literal = {dest: args[src] for src, dest in arg_map.items() if src in args}
+            if capability == "model_train" and literal.get("dataset_path"):
+                from app.engines.data_engine import DataEngine
+                from app.engines import workspace_tools as wt
+
+                try:
+                    source = wt.resolve_in_project(project_id, str(literal["dataset_path"]))
+                    declared = DataEngine.profile_file(source).declaredExcludedColumns
+                except (OSError, ValueError) as exc:
+                    skipped.append(
+                        f"step {where!r} trained a model, but its source schema "
+                        f"could not be recovered for replay: {exc}"
+                    )
+                    continue
+                literal["exclude_columns"] = sorted(set(
+                    list(literal.get("exclude_columns") or []) + declared
+                ))
             # Detected BEFORE binding, from the paths the agent actually wrote:
             # afterwards the dataset's spellings are gone and a write to it
             # would be indistinguishable from a write to anything else.
@@ -1706,6 +1724,8 @@ class PipelineEngine:
         #: function's job and must not become it — one containment check, at
         #: the boundary, is the only arrangement that stays true.
         inputs: Optional[dict[str, str]] = None,
+        run_id: Optional[str] = None,
+        controlled: bool = False,
     ) -> dict[str, Any]:
         """Execute a stored pipeline inside Labrynn.
 
@@ -1732,7 +1752,7 @@ class PipelineEngine:
         unregistered: list[str] = []
 
         reg = registry or register_builtins(CapabilityRegistry())
-        run_id = f"plrun-{uuid.uuid4().hex[:10]}"
+        run_id = run_id or f"plrun-{uuid.uuid4().hex[:10]}"
         started = time.perf_counter()
         # Wall-clock, UTC, ISO-8601. `durationSec` alone cannot answer "when did
         # this last run?", which is the one thing a re-runnable pipeline's
@@ -1759,7 +1779,29 @@ class PipelineEngine:
         node_files: dict[str, str] = {}
         read_by_node: dict[str, str] = dict(inputs or {})
 
+        def publish_progress(status: str) -> None:
+            if controlled:
+                store.save_pipeline_progress(run_id, pipeline_id, project_id, {
+                    "runId": run_id, "pipelineId": pipeline_id,
+                    "projectId": project_id, "version": record["version"],
+                    "datasetPath": _workspace_relative(project_id, dataset_path),
+                    "status": status, "results": results,
+                    "stepsRun": len(results), "stepsTotal": len(record["steps"]),
+                    "startedAt": started_at, "finishedAt": None,
+                })
+
+        stopped = False
+        publish_progress("running")
+
         for i, raw in enumerate(record["steps"]):
+            if controlled:
+                while store.get_pipeline_control(run_id) == "paused":
+                    publish_progress("paused")
+                    time.sleep(0.25)
+                if store.get_pipeline_control(run_id) == "stopped":
+                    stopped = True
+                    break
+                publish_progress("running")
             step = PipelineStep.from_dict(raw)
             t0 = time.perf_counter()
             # BOUND BEFORE THE `try`, and this is not a style preference.
@@ -1903,6 +1945,10 @@ class PipelineEngine:
                 results.append({
                     "index": i, "capability": step.capability, "label": step.label,
                     "ok": True, "output": _summarise(output),
+                    "artifacts": list(output.get("artifacts") or [])
+                    if isinstance(output, dict) else [],
+                    "resultKeys": _result_keys(output),
+                    "resultValues": _result_values(output),
                     # WHAT THIS STEP STATED, not what it printed. Computed from
                     # the RAW output on purpose: `_summarise` clips at 2000
                     # chars and a result table is the first thing over that
@@ -1931,6 +1977,7 @@ class PipelineEngine:
                     duration_sec=time.perf_counter() - t0,
                     produced=_paths_written_by(output, project_id),
                     label=step.label or "")
+                publish_progress("running")
             except CapabilityError as e:
                 results.append({
                     "index": i, "capability": step.capability, "label": step.label,
@@ -1984,7 +2031,7 @@ class PipelineEngine:
             # us" are distinguishable after the fact. Two runs used to be
             # indistinguishable from two runs on different content.
             **_dataset_provenance(dataset_path),
-            "status": "failed" if failed_at is not None else "complete",
+            "status": "stopped" if stopped else "failed" if failed_at is not None else "complete",
             "failedAtStep": failed_at,
             "stepsRun": len(results),
             "stepsTotal": len(record["steps"]),
@@ -2007,6 +2054,11 @@ class PipelineEngine:
                     else f"step {output_spec.get('step')} produced no value"
                 ),
             }
+        summary["answerStatus"] = (
+            "not_produced" if failed_at is not None or stopped else
+            "not_declared" if output_spec is None else
+            "produced" if summary["outputValue"].get("ok") else "not_produced"
+        )
         summary["mode"] = cfg.mode
         # WHETHER THE ANSWER IS STILL THE ANSWER. The replay was already fast,
         # deterministic and model-free, and it reported three correct new
@@ -2077,7 +2129,11 @@ class PipelineEngine:
         file instead — deliberately not done, because it re-reads every declared
         intermediate on every step of every run.
         """
-        stale = _stale_data_paths(step.args, produced | writes)
+        bound_inputs = {
+            input_token(binding.split(":", 1)[1])
+            for binding in step.bindings if binding.startswith("INPUT:")
+        }
+        stale = _stale_data_paths(step.args, produced | writes, bound_inputs)
         if stale:
             raise PipelineError(
                 f"step '{step.label or step.capability}' reads {stale[0]!r}, which is neither "
@@ -2252,6 +2308,16 @@ def _paths_written_by(output: Any, project_id: str) -> set[str]:
         normalised = _norm_path(rel)
         if normalised and not pathlib.Path(normalised).is_absolute():
             out.add(normalised)
+    for value in output.get("artifacts") or []:
+        if not isinstance(value, str):
+            continue
+        try:
+            rel = wt.relative_in_project(project_id, value)
+        except Exception:
+            continue
+        normalised = _norm_path(rel)
+        if normalised and not pathlib.Path(normalised).is_absolute():
+            out.add(normalised)
     return out
 
 
@@ -2385,6 +2451,54 @@ def _dataset_provenance(dataset_path: Optional[str]) -> dict[str, Any]:
         # Provenance is a record, not a gate: a hash we could not compute is
         # reported as absent, never as a plausible-looking value.
         return {"datasetSha256": None, "datasetRowCount": None}
+
+
+def _result_keys(output: Any) -> list[dict[str, str]]:
+    from app.engines.investigation import InvestigationEngine
+
+    if not isinstance(output, dict):
+        return []
+    parsed = InvestigationEngine.parse_result_block(str(output.get("stdout") or ""))
+    block = parsed if isinstance(parsed, dict) else output
+    keys: list[dict[str, str]] = []
+    for key, value in block.items():
+        if not isinstance(key, str) or not key or len(key) > 80:
+            continue
+        if key in {"stdout", "stderr", "status", "success", "error", "path"}:
+            continue
+        if isinstance(value, bool):
+            continue
+        if isinstance(value, (int, float)) and math.isfinite(value):
+            keys.append({"key": key, "kind": "number"})
+        elif isinstance(value, str) and value:
+            keys.append({"key": key, "kind": "text"})
+        if len(keys) == 32:
+            break
+    return keys
+
+
+def _result_values(output: Any) -> dict[str, float | str]:
+    from app.engines.investigation import InvestigationEngine
+
+    if not isinstance(output, dict):
+        return {}
+    parsed = InvestigationEngine.parse_result_block(str(output.get("stdout") or ""))
+    block = parsed if isinstance(parsed, dict) else output
+    values: dict[str, float | str] = {}
+    for key, value in block.items():
+        if not isinstance(key, str) or not key or len(key) > 80:
+            continue
+        if key in {"stdout", "stderr", "status", "success", "error", "path"}:
+            continue
+        if isinstance(value, bool):
+            continue
+        if isinstance(value, (int, float)) and math.isfinite(value):
+            values[key] = value
+        elif isinstance(value, str) and value and len(value) <= 240:
+            values[key] = value
+        if len(values) == 32:
+            break
+    return values
 
 
 def _extract_output(output: Any, spec: dict[str, Any]) -> dict[str, Any]:

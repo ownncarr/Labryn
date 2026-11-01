@@ -35,6 +35,8 @@ from app.engines.understanding import Understanding, _asked_to_train, _settle_as
     "Fit a logistic regression model on this data.",
     "train another model",
     "Please build me a new model for defaults.",
+    "Read the paper and train comparable models, but do not assume the new data has the same schema.",
+    "Profile the raw file, train models, and compare the held-out scores.",
 ])
 def test_an_imperative_is_read_as_asking(text):
     assert _asked_to_train(text), text
@@ -51,6 +53,8 @@ def test_an_imperative_is_read_as_asking(text):
     "Is the model score trustworthy?",                         # about an existing one
     "Compare these two groups.",                               # nothing to do with models
     "Explain what the model family catalogue offers.",         # asking ABOUT models
+    "Do not train models; only inspect the schema.",
+    "If we train comparable models, what metrics should we use?",
 ])
 def test_a_hypothetical_question_or_negation_does_not_ask(text):
     """An artifact created from a supposition is exactly the failure the

@@ -50,6 +50,142 @@ class _Candidate:
         return {"title": self.title, "url": self.url, "error": None}
 
 
+def test_failed_source_search_does_not_dump_machine_query_into_chat():
+    candidate = _Candidate()
+    candidate.title = "Public data registry"
+    candidate.url = "https://catalog.example.org/search?q=" + "long+research+question+" * 30
+    candidate.error = "The request timed out"
+    candidate.provenance = None
+
+    rendered = projects_api._render_candidates([candidate])
+
+    assert "Public data registry" in rendered
+    assert "catalog.example.org" in rendered
+    assert "timed out" in rendered
+    assert "long+research+question" not in rendered
+    candidate.title = candidate.url
+    assert "long+research+question" not in projects_api._render_candidates([candidate])
+
+
+def test_chat_links_a_followup_without_dropping_a_new_ask(client, monkeypatch):
+    from app.engines import delivery_tasks
+
+    monkeypatch.setattr(converse, "reply", lambda *args, **kwargs: "I will investigate both.")
+    monkeypatch.setattr(understanding, "understand", lambda message, **kwargs:
+                        Understanding(
+                            restatement=message, user_goal="Investigate sales",
+                            reasoning="First request",
+                            intents=[Intent("inspect", message, deliverable="chart")],
+                        ))
+    first = client.post("/api/projects/proj-chat/chat", json={
+        "message": "Plot a line chart of sales by month",
+    })
+    assert first.status_code == 200, first.text
+    original = delivery_tasks.verify("proj-chat")["open"][0]
+
+    monkeypatch.setattr(understanding, "understand", lambda message, **kwargs:
+                        Understanding(
+                            restatement=message, user_goal="Investigate sales",
+                            reasoning="Continuation and a new request",
+                            intents=[
+                                Intent("inspect", "Use a bar chart instead", deliverable="chart",
+                                       related_task_id=original["id"]),
+                                Intent("advise", "Explain the discrepancy", deliverable="answer"),
+                            ],
+                        ))
+    second = client.post("/api/projects/proj-chat/chat", json={
+        "message": "Use a bar chart instead and explain the discrepancy",
+    })
+    assert second.status_code == 200, second.text
+    tasks = delivery_tasks.verify("proj-chat")["open"]
+    assert [(task["proof"], task["requestMessageId"]) for task in tasks] == [
+        ("chart", original["requestMessageId"]),
+        ("answer", second.json()["messages"][0]["id"]),
+    ]
+    assert tasks[0]["followUps"] == ["Use a bar chart instead and explain the discrepancy"]
+
+
+def test_source_choice_continues_unfinished_chart_without_claiming_delivery(
+    client, monkeypatch,
+):
+    queries = []
+    monkeypatch.setattr(acquire, "discover", lambda query: queries.append(query) or [])
+    monkeypatch.setattr(converse, "reply", lambda *args, **kwargs: "I found a source.")
+    monkeypatch.setattr(
+        understanding,
+        "understand",
+        lambda *args, **kwargs: Understanding(
+            restatement="Make a bar chart of battery demand by month",
+            user_goal="See the monthly trend",
+            reasoning="Chart request",
+            intents=[Intent("inspect", "draw the chart")],
+            needs_dataset=True,
+        ),
+    )
+    first = client.post(
+        "/api/projects/proj-chat/chat",
+        json={"message": "Draw a bar chart of battery demand by month"},
+    )
+    assert first.status_code == 200
+    assert "has not been produced" in first.json()["reply"]
+    first_tasks = client.get("/api/projects/proj-chat/deliverables").json()
+    assert [task["proof"] for task in first_tasks["open"]] == ["chart"]
+    assert store.latest_socratic("proj-chat", "pending_deliverable")["task"] == (
+        "Draw a bar chart of battery demand by month"
+    )
+
+    monkeypatch.setattr(
+        understanding,
+        "understand",
+        lambda *args, **kwargs: Understanding(
+            restatement="The user chose a source; which source should I search?",
+            user_goal="Draw the chart",
+            reasoning="Source choice for prior task",
+            intents=[Intent("inspect", "continue chart")],
+            needs_dataset=True,
+            asks_to_fetch_data=True,
+            continues_previous_task=True,
+            source_query="Atlas Institute monthly battery demand 2026 dataset",
+        ),
+    )
+    second = client.post(
+        "/api/projects/proj-chat/chat", json={"message": "Atlas Institute"}
+    )
+    assert second.status_code == 200
+    assert queries[-1] == "Atlas Institute monthly battery demand 2026 dataset"
+    assert "has not been produced" in second.json()["reply"]
+    assert not any(a["kind"] == "chart" for a in second.json()["artifacts"])
+    second_tasks = client.get("/api/projects/proj-chat/deliverables").json()
+    assert [task["proof"] for task in second_tasks["open"]] == ["chart"]
+    monkeypatch.setattr(
+        acquire, "fetch_approved", lambda urls, project_id: ([_Candidate()], [])
+    )
+    approved = client.post(
+        "/api/projects/proj-chat/sources/fetch",
+        json={"urls": ["https://example.org/battery.csv"]},
+    )
+    assert approved.status_code == 200
+    assert approved.json()["resumePrompt"] == "Draw a bar chart of battery demand by month"
+
+    monkeypatch.setattr(
+        understanding,
+        "understand",
+        lambda *args, **kwargs: Understanding(
+            restatement="The user is greeting me",
+            user_goal="Chat",
+            reasoning="Unrelated turn",
+            intents=[Intent("converse", "say hello")],
+            is_small_talk=True,
+        ),
+    )
+    third = client.post(
+        "/api/projects/proj-chat/chat", json={"message": "Hello, different topic"}
+    )
+    assert third.status_code == 200
+    assert "has not been produced" not in third.json()["reply"]
+    assert store.latest_socratic("proj-chat", "pending_deliverable") == {}
+
+
 
 def _delivered(body) -> list[str]:
     """The kinds that DELIVER something, and the conclusion asserted separately.
@@ -161,6 +297,9 @@ def test_a_direct_chart_request_delivers_a_chart_over_numeric_year(client, temp_
             ],
         },
     )
+    store.save_socratic(
+        "proj-chat", "pending_deliverable", {"task": "Show a bar graph of population"}
+    )
 
     body = client.post(
         "/api/projects/proj-chat/chat",
@@ -175,6 +314,47 @@ def test_a_direct_chart_request_delivers_a_chart_over_numeric_year(client, temp_
     assert chart["xLabel"] == "Year"
     assert [g["label"] for g in chart["groups"]] == [str(y) for y in range(2016, 2027)]
     assert body["gate"] is None, "the chart delivery path should not gate prose about unseen bars"
+    stored = client.get("/api/projects/proj-chat/deliverables")
+    assert stored.status_code == 200
+    assert [task["proof"] for task in stored.json()["delivered"]] == ["chart"]
+    assert stored.json()["delivered"][0]["evidenceId"] == chart["sourceStepId"]
+    assert store.latest_socratic("proj-chat", "pending_deliverable") == {}
+
+
+def test_direct_chart_does_not_erase_a_second_ask(client, temp_workspace, monkeypatch):
+    from app.engines import delivery_tasks
+
+    path = temp_workspace / "proj-chat" / "data" / "sales.csv"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("Month,Sales\nJanuary,10\nFebruary,20\n", encoding="utf-8")
+    store.upsert_project(
+        "proj-chat", dataset_path=str(path),
+        dataset_profile={
+            "fileName": "sales.csv", "rowCount": 2, "columnCount": 2,
+            "columns": [
+                {"name": "Month", "type": "text"},
+                {"name": "Sales", "type": "numeric"},
+            ],
+        },
+    )
+    monkeypatch.setattr(understanding, "understand", lambda *args, **kwargs: _u(
+        intents=[
+            Intent("inspect", "Draw a bar chart of Sales by Month", deliverable="chart"),
+            Intent("advise", "Explain why sales rose", deliverable="answer"),
+        ],
+    ))
+
+    response = client.post("/api/projects/proj-chat/chat", json={
+        "message": "Draw a bar chart of Sales by Month and explain why sales rose",
+    })
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["artifacts"]
+    assert "haven't completed the other requests yet: Explain why sales rose" in body["reply"]
+    assert len(body["understanding"]["intents"]) == 2
+    result = delivery_tasks.verify("proj-chat")
+    assert [task["proof"] for task in result["delivered"]] == ["chart"]
+    assert [task["ask"] for task in result["open"]] == ["Explain why sales rose"]
 
 
 def test_a_direct_line_graph_request_delivers_a_line_chart(client, temp_workspace):
@@ -587,6 +767,29 @@ def test_the_ethics_check_runs_in_the_route_not_only_in_the_engine():
 
 
 # --- multi-intent ----------------------------------------------------------
+def test_understanding_sees_every_attached_file_before_deciding_to_fetch(
+    client, temp_workspace, monkeypatch,
+):
+    data = temp_workspace / "proj-chat" / "data"
+    data.mkdir(parents=True)
+    (data / "study.pdf").write_bytes(b"%PDF-1.4")
+    (data / "red.csv").write_text("quality\n5\n")
+    (data / "white.csv").write_text("quality\n6\n")
+    seen = {}
+
+    def capture(message, **kwargs):
+        seen.update(kwargs)
+        return _u(intents=[Intent("advise", "describe the available sources")])
+
+    monkeypatch.setattr(understanding, "understand", capture)
+    monkeypatch.setattr(converse, "reply", lambda *args, **kwargs: "Sources are attached.")
+    client.post("/api/projects/proj-chat/chat", json={
+        "message": "Use both datasets and the paper already here."
+    })
+    context = "\n".join(seen["context_blocks"])
+    assert all(name in context for name in ("study.pdf", "red.csv", "white.csv"))
+
+
 def test_both_asks_are_handed_to_the_composer(client, monkeypatch):
     """'find me the SEBI report AND explain what a KS test tests' lost the KS half."""
     seen = {}

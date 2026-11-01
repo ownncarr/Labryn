@@ -474,7 +474,7 @@ export const Brief: React.FC<{ tabs?: React.ReactNode }> = ({ tabs }) => {
                           )}
                         </div>
                         {e.raw_snippet && (
-                          <pre className="t-2xs mt-1 max-h-32 overflow-auto whitespace-pre-wrap font-mono text-[var(--text-faint)]">
+                          <pre className="t-2xs mt-1 max-h-32 overflow-y-auto overflow-x-hidden whitespace-pre-wrap [overflow-wrap:anywhere] font-mono text-[var(--text-faint)]">
                             {e.raw_snippet}
                           </pre>
                         )}

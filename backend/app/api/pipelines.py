@@ -34,14 +34,13 @@ import logging
 from pathlib import Path
 from typing import Any, Optional
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from app import store
 from app.engines import boundaries, provenance as _provenance, workspace_tools as wt
 from app.engines.artifact_engine import ArtifactEngine
 from app.engines.capabilities import CapabilityError
-from app.engines.model_engine import ModelArtifactError, score_with_artifact
 from app.engines.pipeline_engine import (
     DATASET_TOKEN,
     PipelineEngine,
@@ -69,21 +68,24 @@ class SavePipelineRequest(BaseModel):
 
 class RunPipelineRequest(BaseModel):
     #: Path to the new data, relative to the project workspace.
-    datasetPath: str = Field(..., min_length=1)
+    datasetPath: Optional[str] = Field(None, min_length=1)
+    projectId: Optional[str] = None
     version: Optional[int] = None
     #: Per-node inputs: `{nodeId: workspace-relative path}`. A node that reads
     #: its OWN file takes it from here rather than from `datasetPath`, so one
     #: pipeline can read several different files without being edited.
     #:
-    #: `datasetPath` stays REQUIRED. Every pipeline saved before this existed
-    #: binds `${DATASET}`, so making it optional would let one of those run
-    #: with nothing — and the refusal would then come from inside the engine
-    #: rather than from request validation, which is the wrong place to learn
-    #: it.
+    #: A source-first graph may have no seed dataset. Bound steps still refuse
+    #: a missing input in `PipelineStep.resolved_args`; a file produced by an
+    #: upstream node can satisfy that binding during the run.
     #:
     #: Bounded: each entry costs a containment check and a stat, on a route
     #: with no auth in front of it.
     inputs: dict[str, str] = Field(default_factory=dict, max_length=32)
+
+
+class ControlPipelineRequest(BaseModel):
+    action: str
 
 
 class ScoreRequest(BaseModel):
@@ -141,6 +143,9 @@ def _public_step(raw: dict[str, Any]) -> dict[str, Any]:
         "label": step.label,
         "bindings": step.bindings,
         "reboundOnEachRun": bool(step.bindings),
+        "nodeId": step.node_id or None,
+        "nodeKind": step.node_kind or None,
+        "needs": step.needs,
     }
 
 
@@ -166,9 +171,13 @@ def _public_pipeline(record: dict[str, Any]) -> dict[str, Any]:
         "provenance": record.get("provenance"),
         "whyItExists": _provenance.describe(record),
         "completeness": (
-            "Every step of the investigation is in this pipeline." if not dropped else
             f"{len(dropped)} step(s) of the investigation could not be made repeatable and are "
             "NOT in this pipeline. It reproduces less than the run it came from."
+            if dropped else
+            "Every recorded step of the source run is in this pipeline."
+            if (record.get("provenance") or {}).get("createdByRunId") else
+            "No source-run lineage was recorded; this pipeline's saved steps are known, "
+            "but completeness against an investigation is unknown."
         ),
         "exportable": False,
         "exportNote": (
@@ -213,6 +222,9 @@ def create_pipeline(project_id: str, body: SavePipelineRequest) -> dict[str, Any
     except PipelineError as e:
         # 409, not 500: the investigation genuinely contained nothing replayable.
         raise HTTPException(status_code=409, detail=str(e))
+    if body.runId:
+        from app.engines import delivery_tasks
+        delivery_tasks.record_pipeline_promotion(project_id, body.runId, pipeline_id)
     record = store.get_pipeline(pipeline_id)
     return _public_pipeline(record) if record else {"pipelineId": pipeline_id}
 
@@ -220,7 +232,11 @@ def create_pipeline(project_id: str, body: SavePipelineRequest) -> dict[str, Any
 @router.get("/projects/{project_id}/pipelines")
 def list_project_pipelines(project_id: str) -> list[dict[str, Any]]:
     _require_project(project_id)
-    return store.list_pipelines(project_id)
+    return [
+        _public_pipeline(record)
+        for row in store.list_pipelines(project_id)
+        if (record := store.get_pipeline(row["pipelineId"])) is not None
+    ]
 
 
 @router.get("/projects/{project_id}/export-manifest")
@@ -259,8 +275,14 @@ def run_pipeline(pipeline_id: str, body: RunPipelineRequest) -> dict[str, Any]:
     record = store.get_pipeline(pipeline_id, version=body.version)
     if not record:
         raise HTTPException(status_code=404, detail=f"no pipeline {pipeline_id!r}")
+    if body.projectId and body.projectId != record["project_id"]:
+        raise HTTPException(status_code=409, detail=(
+            "This pipeline runs inside its own workspace. The selected data workspace differs; "
+            "attach the input file to the pipeline's workspace before running it."
+        ))
 
-    dataset = _resolve_dataset(record["project_id"], body.datasetPath)
+    dataset = (_resolve_dataset(record["project_id"], body.datasetPath)
+               if body.datasetPath else None)
     # Every per-node input goes through the SAME containment as the main
     # dataset. One resolver, at the boundary — a second path into the engine
     # that skipped it would undo the whole point of `_resolve_dataset`, and
@@ -270,11 +292,25 @@ def run_pipeline(pipeline_id: str, body: RunPipelineRequest) -> dict[str, Any]:
         node: str(_resolve_dataset(record["project_id"], path))
         for node, path in (body.inputs or {}).items()
     }
+    from app.engines import delivery_tasks
+    from app.engines.understanding import Intent
+    import uuid
+
+    request_id = f"pipeline-{uuid.uuid4().hex[:12]}"
+    ask = f"Run saved pipeline {record['name']} on the selected inputs"
+    delivery_tasks.record_request(
+        record["project_id"], request_id, ask,
+        [Intent("operate", ask, deliverable="pipeline_run")],
+    )
     try:
-        return PipelineEngine.run(
+        summary = PipelineEngine.run(
             pipeline_id, dataset_path=dataset, version=body.version,
             inputs=node_inputs,
         )
+        delivery_tasks.record_pipeline_execution(
+            record["project_id"], request_id, pipeline_id, str(summary.get("runId") or ""),
+        )
+        return summary
     except PipelineError as e:
         # A step that cannot be re-pointed at the new data REFUSES. It used to
         # run on the old file and report success, which is the failure mode a
@@ -282,6 +318,61 @@ def run_pipeline(pipeline_id: str, body: RunPipelineRequest) -> dict[str, Any]:
         raise HTTPException(status_code=409, detail=str(e))
     except CapabilityError as e:
         raise HTTPException(status_code=422, detail=e.to_dict())
+
+
+@router.post("/pipelines/{pipeline_id}/start", status_code=202)
+def start_pipeline(pipeline_id: str, body: RunPipelineRequest, background: BackgroundTasks) -> dict[str, Any]:
+    import uuid
+    from datetime import datetime, timezone
+
+    record = store.get_pipeline(pipeline_id, version=body.version)
+    if not record:
+        raise HTTPException(status_code=404, detail=f"no pipeline {pipeline_id!r}")
+    project_id = record["project_id"]
+    if body.projectId and body.projectId != project_id:
+        raise HTTPException(status_code=409, detail="The selected workspace does not own this pipeline.")
+    dataset = _resolve_dataset(project_id, body.datasetPath) if body.datasetPath else None
+    node_inputs = {node: _resolve_dataset(project_id, path) for node, path in body.inputs.items()}
+    run_id = f"plrun-{uuid.uuid4().hex[:10]}"
+    started_at = datetime.now(timezone.utc).isoformat()
+    queued = {
+        "runId": run_id, "pipelineId": pipeline_id, "projectId": project_id,
+        "version": record["version"], "status": "running", "results": [],
+        "stepsRun": 0, "stepsTotal": len(record["steps"]),
+        "startedAt": started_at, "finishedAt": None,
+    }
+    store.set_pipeline_control(run_id, "running")
+    store.save_pipeline_progress(run_id, pipeline_id, project_id, queued)
+
+    def execute() -> None:
+        try:
+            PipelineEngine.run(
+                pipeline_id, dataset_path=dataset, version=body.version,
+                inputs=node_inputs, run_id=run_id, controlled=True,
+            )
+        except Exception:
+            logger.exception("pipeline run %s failed before completing", run_id)
+            failed = store.get_pipeline_run(run_id) or queued
+            failed.update(status="failed", error="The pipeline could not complete. Check the server log.",
+                          finishedAt=datetime.now(timezone.utc).isoformat())
+            store.save_pipeline_progress(run_id, pipeline_id, project_id, failed)
+
+    background.add_task(execute)
+    return queued
+
+
+@router.post("/pipelines/{pipeline_id}/runs/{run_id}/control")
+def control_pipeline(pipeline_id: str, run_id: str, body: ControlPipelineRequest) -> dict[str, Any]:
+    if body.action not in {"pause", "resume", "stop"}:
+        raise HTTPException(status_code=422, detail="Action must be pause, resume, or stop.")
+    run = store.get_pipeline_run(run_id)
+    if not run or run["pipelineId"] != pipeline_id:
+        raise HTTPException(status_code=404, detail="No run for this pipeline.")
+    if run["status"] in {"complete", "failed", "stopped"}:
+        raise HTTPException(status_code=409, detail="This run has already ended.")
+    requested = {"pause": "paused", "resume": "running", "stop": "stopped"}[body.action]
+    store.set_pipeline_control(run_id, requested)
+    return {"runId": run_id, "requested": requested}
 
 
 @router.get("/pipelines/{pipeline_id}/runs")
@@ -311,49 +402,14 @@ def get_saved_model(model_id: str) -> dict[str, Any]:
 
 @router.post("/saved-models/{model_id}/score")
 def score_saved_model(model_id: str, body: ScoreRequest) -> dict[str, Any]:
-    """Apply a saved model to a new file — what saving one is FOR."""
+    """Model inference runs only as a node of a saved pipeline."""
     model = store.get_model(model_id)
     if not model:
         raise HTTPException(status_code=404, detail=f"no model {model_id!r}")
-    artifact = model.get("artifactPath")
-    if not artifact:
-        raise HTTPException(
-            status_code=409,
-            detail=(
-                f"model {model_id!r} has no fitted artifact — it was cross-validated and "
-                "discarded, or it never beat the baseline. Train again to get a scoreable model."
-            ),
-        )
-    project_id = str(model.get("projectId") or "")
-    # Checked BEFORE any work: this is request validation, and the request that
-    # caused the damage never named a workspace at all. The route takes its
-    # project from the model row and model ids are enumerable from
-    # `GET /api/models`, so `{"outputPath": "scripts/adv6.py"}` on someone
-    # else's model id wrote a file into a workspace the caller never named.
-    # There is no auth here, so "is this yours?" cannot be answered; "which
-    # workspace did you mean?" can be, and it is the half that did the damage.
-    if body.outputPath and body.projectId != project_id:
-        raise HTTPException(
-            status_code=403,
-            detail=(
-                "writing predictions needs the workspace named: send 'projectId' matching the "
-                "workspace this model belongs to. A model id on its own is not a statement "
-                "about which workspace you meant to write into."
-            ),
-        )
-    dataset = _resolve_dataset(project_id, body.datasetPath)
-    try:
-        result = score_with_artifact(artifact, dataset)
-    except ModelArtifactError as e:
-        raise HTTPException(status_code=409, detail=str(e))
-
-    predictions = result.pop("allPredictions", [])
-    if body.outputPath:
-        out = _write_predictions(project_id, body.outputPath, dataset, predictions, result)
-        result["outputPath"] = out
-    result["modelId"] = model_id
-    result["predictionsWritten"] = bool(body.outputPath)
-    return result
+    raise HTTPException(
+        status_code=409,
+        detail="Models run only inside saved pipelines. Add a model node in Design, then run the pipeline in Execute.",
+    )
 
 
 def _write_predictions(

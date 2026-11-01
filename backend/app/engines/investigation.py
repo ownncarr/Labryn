@@ -253,18 +253,20 @@ class InvestigationEngine:
 
     @staticmethod
     def _load_sample(path: Path) -> pd.DataFrame:
+        from app.engines.table_io import read_csv
+
         suffix = path.suffix.lower()
         if suffix == ".csv":
-            return pd.read_csv(path, nrows=_SCAN_ROWS)
+            return read_csv(path, nrows=_SCAN_ROWS)
         if suffix == ".tsv":
-            return pd.read_csv(path, sep="\t", nrows=_SCAN_ROWS)
+            return read_csv(path, nrows=_SCAN_ROWS)
         if suffix == ".parquet":
             return pd.read_parquet(path)
         if suffix == ".jsonl":
             return pd.read_json(path, lines=True, nrows=_SCAN_ROWS)
         if suffix == ".json":
             return pd.read_json(path)
-        return pd.read_csv(path, nrows=_SCAN_ROWS)
+        return read_csv(path, nrows=_SCAN_ROWS)
 
     # ------------------------------------------------------------------
     # HYPOTHESES — grounded in the ranked signals
@@ -536,7 +538,7 @@ TARGET = {target_col!r}
 FEATURE = {feature!r}
 RESULT = {{"feature": FEATURE, "target": TARGET}}
 
-df = pd.read_csv(DATASET_PATH)
+df = pd.read_csv(DATASET_PATH, sep=None, engine="python")
 print("--- shape ---")
 print(df.shape)
 RESULT["rows"] = int(df.shape[0])

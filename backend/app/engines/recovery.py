@@ -84,6 +84,7 @@ SIMILAR_FAILURES_BEFORE_ESCALATION = 2
 #: It is deliberately the same number as the escalation above: the escalation
 #: was what stood here, it fired as prose, and `crofoot` ignored it 15 times.
 CIRCLING_SHAPES_BEFORE_REFUSAL = 2
+RESOURCE_ADDRESSED_TOOLS = frozenset({"fetch_source", "fetch_api", "open_page", "read_page"})
 
 
 class Response(str, Enum):
@@ -418,10 +419,15 @@ def _assess(tool: str, args: Any, history: Sequence[Attempt]) -> Recovery:
     # which maps to RETRYABLE_TRANSIENT, so iterating on a script that raises is
     # untouched by this -- it is the one place where trying another shape is the
     # whole method.
-    shapes = {a.fingerprint for a in same_tool
+    counted = [
+        attempt for attempt in same_tool
+        if not (tool in RESOURCE_ADDRESSED_TOOLS
+                and attempt.kind is ErrorClass.TERMINAL_PERMANENT)
+    ]
+    shapes = {a.fingerprint for a in counted
               if a.kind is not None and a.kind is not ErrorClass.RETRYABLE_TRANSIENT}
     if len(shapes) >= CIRCLING_SHAPES_BEFORE_REFUSAL:
-        circling = [a for a in same_tool if a.fingerprint in shapes]
+        circling = [a for a in counted if a.fingerprint in shapes]
         steps = tuple(sorted({a.step for a in circling}))
         classes = sorted({a.kind.value for a in circling if a.kind})
         return Recovery(
@@ -550,7 +556,7 @@ def _assess(tool: str, args: Any, history: Sequence[Attempt]) -> Recovery:
             note=_refusal_note(tool, kind, steps, identical[-1]),
         )
 
-    similar = [a for a in same_tool if a.kind is not None]
+    similar = [a for a in counted if a.kind is not None]
     if len(similar) >= SIMILAR_FAILURES_BEFORE_ESCALATION:
         classes = sorted({a.kind.value for a in similar if a.kind})
         return Recovery(

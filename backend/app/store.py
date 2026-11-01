@@ -162,6 +162,12 @@ CREATE TABLE IF NOT EXISTS pipeline_runs (
 );
 CREATE INDEX IF NOT EXISTS idx_plruns_pipeline ON pipeline_runs(pipeline_id, created_at DESC);
 
+CREATE TABLE IF NOT EXISTS pipeline_controls (
+    run_id TEXT PRIMARY KEY,
+    requested TEXT NOT NULL DEFAULT 'running',
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 -- THE RUN GRAPH. One run is a graph of what happened, not a chat plus a list
 -- of steps: nodes for the request, the plan, each model call, each tool call,
 -- each file, each dataset, each transform, each hypothesis, test, piece of
@@ -1147,6 +1153,27 @@ def authored_by_earlier_runs(project_id: str) -> set[str]:
         for path in action.get(AUTHORED_KEY) or ():
             if isinstance(path, str) and path:
                 out.add(path)
+    return out
+
+
+def authored_file_provenance(project_id: str) -> dict[str, dict[str, str]]:
+    """The latest run that recorded authorship of each workspace-relative file."""
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT s.run_id, s.payload, COALESCE(r.finished_at, s.created_at) AS written "
+            "FROM steps s JOIN runs r ON r.id = s.run_id "
+            "WHERE s.project_id = ? ORDER BY s.rowid",
+            (project_id,),
+        ).fetchall()
+    out: dict[str, dict[str, str]] = {}
+    for row in rows:
+        step = _loads(row["payload"])
+        action = step.get("agentAction") if isinstance(step, dict) else None
+        if not isinstance(action, dict):
+            continue
+        for path in action.get(AUTHORED_KEY) or ():
+            if isinstance(path, str) and path:
+                out[path] = {"run": row["run_id"], "written": row["written"]}
     return out
 
 
@@ -2163,7 +2190,7 @@ def list_pipelines(project_id: str) -> list[dict[str, Any]]:
             "JOIN (SELECT pipeline_id, MAX(version) AS v FROM pipelines "
             "      WHERE project_id = ? GROUP BY pipeline_id) latest "
             "  ON p.pipeline_id = latest.pipeline_id AND p.version = latest.v "
-            "ORDER BY p.created_at DESC",
+            "ORDER BY p.created_at DESC, p.rowid DESC",
             (project_id,),
         ).fetchall()
     return [
@@ -2206,10 +2233,47 @@ def pipeline_runs(pipeline_id: str, limit: int = 50) -> list[dict[str, Any]]:
     with connect() as conn:
         rows = conn.execute(
             "SELECT payload FROM pipeline_runs WHERE pipeline_id = ? "
-            "ORDER BY created_at DESC LIMIT ?",
+            "ORDER BY created_at DESC, rowid DESC LIMIT ?",
             (pipeline_id, limit),
         ).fetchall()
     return [_loads(r["payload"]) for r in rows if r["payload"]]
+
+
+def get_pipeline_run(run_id: str) -> Optional[dict[str, Any]]:
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT pipeline_id, project_id, payload FROM pipeline_runs WHERE id = ?",
+            (run_id,),
+        ).fetchone()
+    if not row:
+        return None
+    return {
+        **(_loads(row["payload"]) or {}),
+        "pipelineId": row["pipeline_id"], "projectId": row["project_id"],
+    }
+
+
+def set_pipeline_control(run_id: str, requested: str) -> None:
+    with connect() as conn:
+        conn.execute(
+            "INSERT INTO pipeline_controls (run_id, requested) VALUES (?, ?) "
+            "ON CONFLICT(run_id) DO UPDATE SET requested=excluded.requested, updated_at=datetime('now')",
+            (run_id, requested),
+        )
+
+
+def get_pipeline_control(run_id: str) -> str:
+    with connect() as conn:
+        row = conn.execute("SELECT requested FROM pipeline_controls WHERE run_id = ?", (run_id,)).fetchone()
+    return str(row["requested"]) if row else "running"
+
+
+def save_pipeline_progress(run_id: str, pipeline_id: str, project_id: str, payload: dict[str, Any]) -> None:
+    with connect() as conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO pipeline_runs (id, pipeline_id, project_id, payload) VALUES (?, ?, ?, ?)",
+            (run_id, pipeline_id, project_id, _dumps(payload)),
+        )
 
 
 # ---------------------------------------------------------------------------

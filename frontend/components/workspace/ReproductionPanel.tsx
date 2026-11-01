@@ -50,15 +50,30 @@ import { useLabryn } from '@/lib/store';
  * published table.
  */
 const VERDICT: Record<string, { tag: string; label: string; blurb: string }> = {
+  figure_match: {
+    tag: 'tag-measured',
+    label: 'figure matches',
+    blurb: 'the recorded value is within tolerance; method equivalence has not been verified',
+  },
+  figure_mismatch: {
+    tag: 'tag-over',
+    label: 'figure differs',
+    blurb: 'the recorded value differs from the paper; this alone does not refute its method',
+  },
+  derivation_unverified: {
+    tag: 'tag-withheld',
+    label: 'derivation unverified',
+    blurb: 'this individual figure was not shown to depend on the source data',
+  },
   reproduced: {
     tag: 'tag-measured',
-    label: 'reproduced',
-    blurb: "the paper's own method, run here, landed inside the registered tolerance",
+    label: 'figure matches',
+    blurb: 'legacy verdict: numeric agreement, not proof of method equivalence',
   },
   not_reproduced: {
     tag: 'tag-over',
-    label: 'not reproduced',
-    blurb: 'implemented, ran, and produced something else — the delta is the measurement',
+    label: 'figure differs',
+    blurb: 'legacy verdict: numeric disagreement, not a refutation of the paper method',
   },
   underspecified: {
     tag: 'tag-withheld',
@@ -381,8 +396,8 @@ export const ReproductionPanel: React.FC<{ tabs?: React.ReactNode }> = ({ tabs }
               </div>
             )}
             <p className="t-2xs px-3 pb-2 text-[var(--text-faint)]">
-              Every verdict below was decided by the harness against a tolerance registered
-              before the run. None of them is the model&rsquo;s opinion of its own work.
+              The harness checks each recorded figure against a pre-registered tolerance.
+              A match does not establish that the paper&rsquo;s method or split was reproduced.
             </p>
 
             {/* THE COLUMN HEADER, on the same grid class as the rows — which is

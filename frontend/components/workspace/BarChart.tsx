@@ -269,17 +269,20 @@ export const BarChart: React.FC<{ data?: BarChartData | null; className?: string
     const cx = W / 2;
     const cy = 122;
     const r = 82;
-    let start = -Math.PI / 2;
+    const cumulative = groups.reduce<number[]>((starts, group) => {
+      starts.push((starts.at(-1) ?? 0) + group.value);
+      return starts;
+    }, [0]);
     return (
       <figure className={`card p-3 ${className ?? ''}`}>
         <figcaption className="t-md font-medium text-[var(--text-primary)]">{data.title}</figcaption>
         <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label={data.title} className="mt-3 block h-auto">
           {groups.map((g, i) => {
+            const start = -Math.PI / 2 + (cumulative[i] / total) * Math.PI * 2;
             const end = start + (g.value / total) * Math.PI * 2;
             const d = arcPath(cx, cy, r, start, end);
             const mid = (start + end) / 2;
             const [lx, ly] = polar(cx, cy, r + 22, mid);
-            start = end;
             return (
               <g key={`${g.label}-${i}`}>
                 <path d={d} fill={fillOf({ label: g.label, colour: 'measured', shade: i })} opacity={0.9} />

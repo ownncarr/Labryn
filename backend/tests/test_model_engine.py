@@ -20,7 +20,119 @@ import pytest
 import sklearn
 
 from app.engines import model_engine
-from app.engines.model_engine import ModelEngine
+from app.engines.model_engine import ModelEngine, _d2_log_loss, _scoring
+
+
+def test_classification_skill_uses_a_callable_scorer_not_an_unavailable_name():
+    class FixedProbabilities:
+        classes_ = np.array([0, 1])
+
+        def __init__(self, probabilities):
+            self.probabilities = np.asarray(probabilities)
+
+        def predict_proba(self, features):
+            return self.probabilities
+
+    target = pd.Series([0, 0, 1, 1])
+    features = pd.DataFrame({"feature": range(4)})
+    perfect = FixedProbabilities([[0.99, 0.01], [0.99, 0.01], [0.01, 0.99], [0.01, 0.99]])
+    prior = FixedProbabilities([[0.5, 0.5]] * 4)
+    assert _d2_log_loss(perfect, features, target) > 0.9
+    assert abs(_d2_log_loss(prior, features, target)) < 1e-12
+    assert callable(_scoring("binary")[0]["d2"])
+
+
+def test_declared_identifier_is_excluded_without_dropping_numeric_measurements():
+    from app.engines.model_engine import _split_columns
+
+    frame = pd.DataFrame({
+        "record_key": [94011, 72018, 83029, 51042],
+        "annual_revenue": [11001, 22002, 33003, 44004],
+        "outcome": [0, 1, 0, 1],
+    })
+    numeric, categorical, dropped = _split_columns(
+        frame, "outcome", excluded=frozenset({"record_key"})
+    )
+    assert numeric == ["annual_revenue"]
+    assert categorical == []
+    assert dropped["record_key"] == "excluded by the declared feature schema"
+
+
+def test_model_tournament_refuses_unknown_declared_exclusion(tmp_path):
+    frame = pd.DataFrame({"feature": range(30), "outcome": [0, 1] * 15})
+    path = _write(tmp_path, frame)
+    report = ModelEngine.run_tournament(
+        _profile(path, "outcome", len(frame)),
+        {**FAST, "excludeColumns": ["not_in_file"]},
+    )
+    assert "do not exist" in report["error"]
+    assert report["candidates"] == []
+    assert callable(_scoring("multiclass")[0]["d2"])
+
+
+def test_feature_unseen_in_an_early_training_window_is_not_reported_as_fitted(
+    tmp_path, no_llm, fixed_clock
+):
+    rng = np.random.default_rng(31)
+    count = 150
+    stable = rng.normal(size=count)
+    frame = pd.DataFrame({
+        "as_of": pd.date_range("2020-01-01", periods=count).astype(str),
+        "stable": stable,
+        "late": [float("nan")] * 100 + rng.normal(size=50).tolist(),
+        "outcome": stable + rng.normal(scale=0.2, size=count),
+    })
+    report = ModelEngine.run_tournament(
+        _profile(_write(tmp_path, frame), "outcome", count), FAST
+    )
+    assert report["error"] is None
+    assert report["splitter"] == "TimeSeriesSplit"
+    assert "late" in report["dropped_columns"]
+    assert "late" not in report["numeric_features"]
+    assert report["n_features"] == 1
+    assert any("late" in caveat for caveat in report["caveats"])
+
+
+def test_declared_fold_count_controls_the_actual_model_evaluation(
+    tmp_path, no_llm, fixed_clock
+):
+    rng = np.random.default_rng(17)
+    feature = rng.normal(size=90)
+    frame = pd.DataFrame({
+        "feature": feature,
+        "outcome": feature * 2 + rng.normal(scale=0.1, size=90),
+    })
+    report = ModelEngine.run_tournament(
+        _profile(_write(tmp_path, frame), "outcome", len(frame)),
+        {**FAST, "nSplits": 3},
+    )
+    assert report["error"] is None
+    assert report["n_splits"] == 3
+    measured = [candidate for candidate in report["candidates"] if candidate["fold_scores"]]
+    assert measured
+    assert all(len(candidate["fold_scores"]) == 3 for candidate in measured)
+
+
+def test_repeated_cross_validation_runs_all_declared_folds(tmp_path, no_llm, fixed_clock):
+    rng = np.random.default_rng(51)
+    feature = rng.normal(size=90)
+    frame = pd.DataFrame({
+        "feature": feature,
+        "outcome": 2 * feature + rng.normal(scale=0.1, size=90),
+    })
+    report = ModelEngine.run_tournament(
+        _profile(_write(tmp_path, frame), "outcome", len(frame)),
+        {**FAST, "nSplits": 3, "nRepeats": 2},
+    )
+
+    assert report["error"] is None
+    assert report["n_splits"] == 3
+    assert report["n_repeats"] == 2
+    assert report["splitter"] == "RepeatedKFold"
+    measured = [candidate for candidate in report["candidates"] if candidate["fold_scores"]]
+    assert measured
+    assert all(len(candidate["fold_scores"]) == 6 for candidate in measured)
+    assert model_engine.observed_method(report)["repetitions"] == 2
 
 # Small budget keeps the suite quick and keeps the (expensive) permutation test
 # gated off; the engine reports the skip rather than silently omitting it.
@@ -389,6 +501,30 @@ def test_constant_target_is_refused(tmp_path, no_llm):
     assert ModelEngine.evaluate_model_tournament(_profile(path, "y", 50), FAST) == []
 
 
+def test_numeric_ordinal_target_can_be_explicitly_modelled_as_regression(tmp_path, no_llm):
+    rng = np.random.default_rng(27)
+    frame = pd.DataFrame({
+        "feature": rng.normal(size=120),
+        "quality": rng.integers(3, 9, size=120),
+    })
+    path = _write(tmp_path, frame, "scores.csv")
+    profile = _profile(path, "quality", len(frame))
+    automatic = ModelEngine.run_tournament(profile, FAST)
+    explicit = ModelEngine.run_tournament(profile, {**FAST, "task": "regression"})
+    assert automatic["task"] == "multiclass"
+    assert explicit["task"] == "regression"
+    assert explicit["metric_name"].startswith("R2")
+
+
+def test_regression_override_refuses_non_numeric_target(tmp_path, no_llm):
+    frame = pd.DataFrame({"feature": range(60), "label": ["a", "b"] * 30})
+    path = _write(tmp_path, frame, "labels.csv")
+    report = ModelEngine.run_tournament(
+        _profile(path, "label", len(frame)), {**FAST, "task": "regression"}
+    )
+    assert "not numeric" in report["error"]
+
+
 def test_no_usable_features_is_refused(tmp_path, no_llm):
     rng = np.random.default_rng(21)
     df = pd.DataFrame({
@@ -437,6 +573,40 @@ def test_the_champion_is_refit_and_written_to_disk(signal_csv, tmp_path, no_llm,
     assert artifact["featureOrder"], "no feature order = no reproducible scoring"
     assert artifact["seed"] == model_engine._SEED
     assert artifact["sklearnVersion"]
+    assert artifact["observedMethod"] == model_engine.observed_method(out["report"])
+    assert len(artifact["observedMethod"]["datasetSha256"]) == 64
+
+
+def test_training_refuses_a_dataset_changed_during_loading(tmp_path, monkeypatch):
+    original = pd.DataFrame({"signal": range(30), "outcome": [0, 1] * 15})
+    dataset = _write(tmp_path, original)
+    read_frame = model_engine._read_frame
+
+    def read_and_change(path, row_cap):
+        frame = read_frame(path, row_cap)
+        changed = original.copy()
+        changed.loc[0, "signal"] = 999
+        changed.to_csv(path, index=False)
+        return frame
+
+    monkeypatch.setattr(model_engine, "_read_frame", read_and_change)
+    report = ModelEngine.run_tournament(_profile(dataset, "outcome", 30), FAST)
+
+    assert "changed while training rows were being read" in report["error"]
+    assert report["candidates"] == []
+
+
+def test_tournament_can_measure_without_saving_a_model(signal_csv, tmp_path, no_llm, fixed_clock):
+    artifact_dir = tmp_path / "models"
+    out = ModelEngine.train_and_persist(
+        _profile(signal_csv, "churn", 500), FAST,
+        artifact_dir=None, run_id="run-evaluate-only",
+    )
+    assert out["error"] is None
+    assert out["report"]["candidates"]
+    assert out["artifact"] is None
+    assert "no fitted model was saved" in out["artifactNote"]
+    assert not artifact_dir.exists()
 
 
 def test_a_saved_model_scores_a_new_file(signal_csv, tmp_path, no_llm, fixed_clock):

@@ -179,6 +179,7 @@ class Verdict:
     #: so are units and labels. Invariance is not a defect, it is a fact, and
     #: the defect was that the fact was invisible.
     invariant_cells: list[str] = field(default_factory=list)
+    value_dependencies: dict[str, Optional[bool]] = field(default_factory=dict)
 
     @property
     def admissible(self) -> bool:
@@ -199,6 +200,7 @@ class Verdict:
             "procedure": self.code[:4000],
             "detail": self.detail,
             "notDerivedCells": list(self.invariant_cells),
+            "valueDependencies": dict(self.value_dependencies),
         }
 
 
@@ -373,6 +375,7 @@ class Replayer:
         # one output on the verdict of another.
         self._last_invariant: list[str] = []
         self._last_uncomputed: list[str] = []
+        self._last_value_dependencies: dict[str, Optional[bool]] = {}
         same = self._same_without_inputs(procedure, target, want, invoke)
         if same is True:
             return self._record(path, Verdict(
@@ -405,12 +408,12 @@ class Replayer:
                   "same bytes, and produced different bytes when the data was changed")
         if invariant:
             detail += (
-                ". NOT EVERY VALUE IN IT WAS COMPUTED, though: "
+                ". SOME VALUES HAVE UNRESOLVED DEPENDENCE: "
                 + "; ".join(invariant)
-                + " stayed identical when every input was changed, so the data "
-                "cannot have decided them — they were asserted by the script. "
-                "A figure that did not come from the data is not a reproduction "
-                "of anything, whatever the column it sits in is called"
+                + " stayed identical when input values were changed. That does "
+                "not establish whether each was computed or typed; a count can "
+                "legitimately stay fixed under value-only changes. Each needs "
+                "a more discriminating check before it is treated as derived"
             )
         if uncomputed:
             from app.engines import selfcontradiction as _sc
@@ -418,7 +421,8 @@ class Replayer:
             detail += "." + _sc.verdict_note(uncomputed).strip()
         return self._record(path, Verdict(
             True, detail, procedure.code, procedure.step,
-            invariant_cells=invariant + uncomputed))
+            invariant_cells=invariant + uncomputed,
+            value_dependencies=dict(self._last_value_dependencies)))
 
     def _same_without_inputs(
         self, procedure: Procedure, target: Path, want: str, invoke: Any
@@ -468,6 +472,7 @@ class Replayer:
             # `invariant_cells`: a whole-file "yes" says nothing about a column
             # that is computed for some rows and typed for others.
             self._last_invariant = self.invariant_cells(target, produced)
+            self._last_value_dependencies = self.value_dependencies(target, produced)
             # AND WHETHER THE VERDICT WAS COMPUTED AT ALL. `invariant_cells`
             # skips a WHOLLY constant column, correctly -- a `paper_value`
             # transcribed from the paper is supposed to stand still. But a
@@ -477,6 +482,23 @@ class Replayer:
             # holding the literal "EXACT MATCH" on all eight rows.
             self._last_uncomputed = self._uncomputed_verdicts(target, produced)
         return got == want
+
+    @staticmethod
+    def value_dependencies(real: Path, perturbed: Path) -> dict[str, Optional[bool]]:
+        from app.engines import reproduce
+
+        original = reproduce.values_from(str(real))
+        altered = reproduce.values_from(str(perturbed))
+        if not original:
+            return {}
+        return {
+            claim_id: (
+                None if claim_id not in altered or value is None
+                or altered[claim_id] is None
+                else value != altered[claim_id]
+            )
+            for claim_id, value in original.items()
+        }
 
     # ------------------------------------------------------------------
     #: Cells named at most. A file of 200 constant cells is one fact, not 200,

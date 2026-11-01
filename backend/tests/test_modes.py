@@ -469,6 +469,14 @@ def test_the_selector_shows_the_mode_the_workspace_is_in(topbar):
         )
 
 
+def test_selector_offers_only_build_execute_and_design(topbar):
+    block = _SELECT.search(topbar["build"])
+    assert block is not None
+    assert [value for value, _ in _OPTION.findall(block.group(1))] == [
+        "mode:build", "mode:execute", "route:/design",
+    ]
+
+
 def test_a_workspace_with_no_stored_mode_reads_as_build(topbar):
     """`mode` is absent on a response from a build before the column existed.
     It must render as build, not as an empty box."""

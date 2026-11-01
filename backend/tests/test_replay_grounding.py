@@ -78,6 +78,46 @@ def test_a_procedure_over_the_original_data_reproduces(loop):
     assert "same bytes" in verdict.detail
 
 
+def test_replayed_evidence_reads_the_verified_file_not_script_stdout(loop):
+    from app.engines.agent_loop import _replayed_output_content
+
+    output, ok, _error, written = _run_script(loop, (
+        "import pandas as pd\n"
+        "df = pd.read_csv('data/real.csv')\n"
+        "df[['fee']].sum().to_csv('data/summary.csv', header=False)\n"
+        "print('fabricated claim: 987654321')\n"
+    ))
+    assert ok and "987654321" in output
+    path = next(path for path in written if str(path).endswith("summary.csv"))
+    assert loop._verify_replay(path).admissible
+    content = _replayed_output_content(loop.project_id, path)
+    assert "100.0" in content
+    assert "987654321" not in content
+
+
+def test_replay_reports_dependency_for_each_result_in_one_file(loop):
+    _output, ok, _error, _written = _run_script(loop, (
+        "import pandas as pd\n"
+        "frame = pd.read_csv('data/real.csv')\n"
+        "pd.DataFrame({'id': ['computed', 'literal'], "
+        "'value': [frame['fee'].sum(), 7]}).to_csv('data/results.csv', index=False)\n"
+    ))
+    assert ok
+
+    verdict = loop._verify_replay("data/results.csv")
+
+    assert verdict is not None and verdict.admissible
+    assert verdict.value_dependencies == {"computed": True, "literal": False}
+
+
+def test_replayed_evidence_does_not_read_outside_the_project(loop, tmp_path):
+    from app.engines.agent_loop import _replayed_output_content
+
+    outside = tmp_path / "outside.csv"
+    outside.write_text("secret,99999\n")
+    assert _replayed_output_content(loop.project_id, outside) == "outside.csv"
+
+
 def test_a_reproduced_figure_grounds_at_its_own_tier():
     """NOT as a DATASET_PROFILE. A profile answers both "is this what the data
     says" and "was this the right thing to compute"; a replay answers only the

@@ -107,6 +107,18 @@ def _offer_count(block: str) -> int:
     return body.count("\n  • ")
 
 
+def test_only_runnable_saved_pipelines_are_offered_for_scheduling(workspace, monkeypatch):
+    monkeypatch.setattr(store, "list_pipelines", lambda project_id: [
+        {"pipelineId": "draft-p", "name": "Draft", "version": 0, "stepCount": 0},
+        {"pipelineId": "ready-p", "name": "Measured workflow", "version": 1, "stepCount": 2},
+    ])
+    block = _block()
+    assert "ready-p (Measured workflow)" in block
+    assert "draft-p" not in block
+    assert "design_pipeline(action='schedule')" in block
+    assert "ready-p" not in _block(tools=("read_file",))
+
+
 # ----------------------------------------------------------------------
 # A saved model, and the absence of one
 # ----------------------------------------------------------------------

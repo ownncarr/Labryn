@@ -35,7 +35,7 @@ logger = logging.getLogger("labrynn.sources")
 #: its best table in `data/`, and the original has to be listable or the user
 #: cannot see what the CSV came from.
 READABLE_SUFFIXES = (
-    ".csv", ".tsv", ".json", ".jsonl", ".parquet",
+    ".csv", ".tsv", ".data", ".json", ".jsonl", ".parquet", ".names",
     ".pdf", ".png", ".jpg", ".jpeg", ".tif", ".tiff", ".webp", ".bmp",
     ".docx", ".xlsx", ".xlsm",
 )
@@ -44,7 +44,7 @@ READABLE_SUFFIXES = (
 #: SEE; the rows extracted from it are what an instruction can point at, and
 #: resolving "@report.pdf" to a file the analysis path cannot open would be
 #: offering a choice that cannot be honoured.
-MENTIONABLE_SUFFIXES = (".csv", ".tsv", ".json", ".jsonl", ".parquet")
+MENTIONABLE_SUFFIXES = (".csv", ".tsv", ".data", ".json", ".jsonl", ".parquet")
 
 #: `@name.csv` — a mention. Document extensions are matched too, so that
 #: "@report.pdf" is SEEN and then reported unresolved rather than sliding past
@@ -52,7 +52,7 @@ MENTIONABLE_SUFFIXES = (".csv", ".tsv", ".json", ".jsonl", ".parquet")
 #: this module exists to prevent. The filename may contain dots, dashes, underscores
 #: and spaces when wrapped in backticks, which is how the picker inserts names
 #: that would otherwise end at the first space.
-_MENTION = re.compile(r"@(?:`([^`]+)`|([\w\-. ]*?\.(?:csv|tsv|jsonl|json|parquet|pdf|png|jpe?g|tiff?|webp|bmp|docx|xlsm?x)))", re.I)
+_MENTION = re.compile(r"@(?:`([^`]+)`|([\w\-. ]*?\.(?:csv|tsv|data|names|jsonl|json|parquet|pdf|png|jpe?g|tiff?|webp|bmp|docx|xlsm?x)))", re.I)
 
 
 @dataclass

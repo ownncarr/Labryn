@@ -363,7 +363,7 @@ function RunView({ data }: { data: RunInspection }) {
 
       <Section title="Replay" count={data.replay.steps.length}>
         {data.replay.pipelineId ? (
-          <Link href="/bench" className="btn-ghost t-xs inline-flex px-2 py-1">
+          <Link href="/pipelines" className="btn-ghost t-xs inline-flex px-2 py-1">
             Run the saved pipeline {data.replay.pipelineId}
           </Link>
         ) : (

@@ -101,6 +101,22 @@ def test_a_document_is_listable_but_not_mentionable(temp_workspace):
     assert got.unresolved == ["report.pdf"]
 
 
+def test_raw_table_and_its_schema_sidecar_are_both_discoverable(temp_workspace):
+    _project("raw-table", {
+        "observations.data": "1,A,1.5\n2,B,2.5\n",
+        "observations.names": "Class: A or B\n",
+    })
+    available = S.list_sources("raw-table")
+    assert {source.name for source in available} == {
+        "observations.data", "observations.names"
+    }
+    resolved = S.resolve_mentions(
+        "Analyse @observations.data and read @observations.names", available
+    )
+    assert [source.name for source in resolved.resolved] == ["observations.data"]
+    assert resolved.unresolved == ["observations.names"]
+
+
 def test_the_origin_travels_into_the_prompt_block(temp_workspace):
     """An agent that reports a figure from a file can only say where it came
     from if it was told."""

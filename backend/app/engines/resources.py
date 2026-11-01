@@ -61,7 +61,7 @@ WRITE_RESULT_KEYS: tuple[str, ...] = ("outputPath",)
 #: `write_file` step in this install wrote `reports/worklog.md`, and a report is
 #: not a dataset. Mirrors `sources.MENTIONABLE_SUFFIXES`, and
 #: `test_resources.py` fails if the two drift.
-DATA_SUFFIXES: tuple[str, ...] = (".csv", ".tsv", ".json", ".jsonl", ".parquet")
+DATA_SUFFIXES: tuple[str, ...] = (".csv", ".tsv", ".data", ".json", ".jsonl", ".parquet")
 
 #: Directories under a workspace holding LABRYNN'S OWN BOOKKEEPING rather than
 #: the user's data, skipped by the scan. `runs/` is `run_log`'s -- 163 `.json` /

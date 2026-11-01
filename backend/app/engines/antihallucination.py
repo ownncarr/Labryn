@@ -676,6 +676,14 @@ class EvidenceLedger:
         """
         return any(e.can_ground and e.content.strip() for e in self._items)
 
+    @property
+    def has_non_inventory_grounding(self) -> bool:
+        return any(
+            e.kind is not EvidenceKind.WORKSPACE_INVENTORY
+            and e.can_ground and e.content.strip()
+            for e in self._items
+        )
+
     def numbers(self) -> list[float]:
         if self._number_cache is None:
             self._number_cache = _numbers_in(self.grounding_text())

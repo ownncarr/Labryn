@@ -61,13 +61,13 @@ export interface MoodInput {
   pendingQuestion: boolean;
   /** Seconds since the last SSE frame, or null before the first one. */
   sinceFrameSec: number | null;
-  /** A phase the backend named explicitly (`run_phase` event), when it does.
-   *  Null today; see BUILD_UI.md §6 for the emitter. */
+  /** A phase the backend named explicitly (`run_phase` event), if one arrived. */
   phase: string | null;
 }
 
 const PHASE_EMOTE: Record<string, [Emote, string]> = {
   planning: ['thinking', 'Planning the next step'],
+  deciding: ['thinking', 'Choosing the next action'],
   tool: ['working', 'Running a tool'],
   grounding: ['checking', 'Checking figures against the evidence'],
   gate: ['checking', 'Checking the answer against the evidence'],
@@ -96,6 +96,9 @@ export function mood(i: MoodInput): Mood {
     return { emote: 'asking', caption: 'Waiting on your answer', detail: null, tone: 'projected' };
 
   if (i.running) {
+    if (i.streamState === 'idle' && !i.phase && !i.stepType) {
+      return { emote: 'reading', caption: 'Starting the investigation', detail: 'Waiting for the harness to confirm the run', tone: 'projected' };
+    }
     const planned = i.plannedSteps > 0 ? ` · step ${Math.min(i.stepCount + 1, i.plannedSteps)} of ${i.plannedSteps}` : '';
     const named = i.phase ? PHASE_EMOTE[i.phase] : null;
     if (named) {

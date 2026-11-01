@@ -60,9 +60,30 @@ def test_an_unadjudicated_comparison_is_sent_back(paper):
     assert "not be asked twice" in said
 
 
-def test_a_registered_protocol_silences_it(paper):
-    """NON-VACUITY, and the whole point: once the comparison IS adjudicated
-    there is nothing to ask for."""
+def test_an_imported_paper_is_visible_to_the_finish_gate(paper):
+    loop = paper("proj-adj-imported")
+    root = wt.project_root("proj-adj-imported")
+    (root / "paper.pdf").unlink()
+    (root / "data").mkdir()
+    (root / "data" / "study.pdf").write_bytes(b"%PDF-1.4 stub")
+
+    assert "data/study.pdf" in loop._unadjudicated_reproduction(ANSWER)
+
+
+def test_source_discovery_does_not_create_a_workspace(temp_workspace):
+    assert _reproduce.source_documents("proj-no-paper-yet") == []
+    assert wt.project_root_if_exists("proj-no-paper-yet") is None
+
+
+def test_a_spreadsheet_source_is_not_mistaken_for_a_paper(temp_workspace):
+    root = wt.project_root("proj-sheet-only")
+    (root / "data").mkdir()
+    (root / "data" / "measurements.xlsx").write_bytes(b"spreadsheet")
+
+    assert _reproduce.source_documents("proj-sheet-only") == []
+
+
+def test_registration_without_a_result_does_not_silence_it(paper):
     loop = paper("proj-adj2")
     protocol = _reproduce.Protocol(claims=[
         _reproduce.Claim("acc", "Adelie sex classification accuracy", 88.64,
@@ -70,7 +91,23 @@ def test_a_registered_protocol_silences_it(paper):
     ])
     _reproduce.save("proj-adj2", protocol)
 
+    assert loop._unadjudicated_reproduction(ANSWER)
+
+    protocol.adjudicate_all({"acc": 88.64})
+    _reproduce.save("proj-adj2", protocol)
     assert loop._unadjudicated_reproduction(ANSWER) == ""
+
+
+def test_every_registered_claim_needs_a_verdict(paper):
+    loop = paper("proj-adj-two-claims")
+    protocol = _reproduce.Protocol(claims=[
+        _reproduce.Claim("first", "First result", 1.0, METHOD),
+        _reproduce.Claim("second", "Second result", 2.0, METHOD),
+    ])
+    protocol.attempts["first"] = _reproduce.adjudicate(protocol.claims[0], 1.0)
+    _reproduce.save(loop.project_id, protocol)
+
+    assert loop._unadjudicated_reproduction(ANSWER)
 
 
 def test_an_answer_that_compares_nothing_is_left_alone(paper):

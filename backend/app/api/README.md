@@ -73,7 +73,7 @@ non-existent id cannot mkdir a workspace.
 
 CRUD, `research-state`, `synthesis`, `messages` (GET/POST/DELETE),
 `socratic/{kind}`, `models`, `pipelines/all`, `plans`, `runs`, `sources/fetch`,
-`sources`, `tasks`, `gate-results`, `chat`.
+`sources`, `tasks`, `deliverables`, `gate-results`, `chat`.
 
 This module also *hosts* the redaction machinery for the whole app — see below.
 
@@ -89,6 +89,17 @@ whole listing. See the open defect at the bottom of this file.
 `POST /api/projects/{id}/chat` routes a turn through `understanding` before
 anything is planned. Every message used to go straight into the investigation
 machinery, which returns early with no dataset — so "hi" produced silence.
+
+`GET /api/projects/{id}/deliverables` derives open and delivered tasks from the
+append-only delivery journal. Chat and raw user messages are captured before
+classification; direct graph and agent runs also open tasks. Follow-ups can
+revise an open task's requested output without erasing its original request.
+The response identifies the current open ask and the remaining upcoming asks.
+The deterministic chart shortcut still reads the full turn for other requests;
+it records those separately and does not claim the chart completed them.
+Charts, tables, parsed sources, saved pipelines, scoreable models, and fully
+checked run answers have independent proof paths. Unsupported deliverables
+remain open rather than being marked complete from the agent's prose.
 
 ### `models.py` — the tournament (2 routes)
 
@@ -114,6 +125,9 @@ below.
 `POST|GET /api/projects/{id}/pipelines`, `GET /api/pipelines/{id}`,
 `POST /api/pipelines/{id}/run`, `GET /api/pipelines/{id}/runs`,
 `GET /api/saved-models/{id}`, `POST /api/saved-models/{id}/score`.
+
+The direct model-score route now refuses with 409. Add a model node in Design
+and run the saved pipeline in Execute; models are not standalone executions.
 
 Four of these are thin wrappers over store functions that already worked; the
 value is entirely in being reachable. `PipelineEngine.export_pipeline` raises by

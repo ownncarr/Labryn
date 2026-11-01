@@ -48,6 +48,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import store
+from app.api import projects as projects_api
 from app.engines import acquire, converse, ethics, planner, understanding
 from app.engines.understanding import Intent, Understanding
 from app.main import app as real_app
@@ -255,6 +256,21 @@ def test_discuss_still_answers_and_still_refuses(client, monkeypatch, domain):
     }).json()
     assert body["boundary"]["allowed"] is False, "discuss swallowed the export refusal"
     assert "refusal" in [p["kind"] for p in body["parts"]]
+
+
+def test_discuss_does_not_turn_a_chart_mention_into_a_new_chart(client, monkeypatch):
+    _stub(monkeypatch, _u(intents=[Intent("advise", "explain the saved charts")]))
+
+    def unexpected_chart(*args, **kwargs):
+        raise AssertionError("discuss called the chart or measurement route")
+
+    monkeypatch.setattr(projects_api, "_direct_chart_step", unexpected_chart)
+    response = client.post("/api/projects/cooperage/chat", json={
+        "message": "Explain the saved charts and compare their findings",
+        "mode": "discuss",
+    })
+    assert response.status_code == 200
+    assert "prose" in [part["kind"] for part in response.json()["parts"]]
 
 
 @pytest.mark.parametrize("domain", sorted(DOMAINS))

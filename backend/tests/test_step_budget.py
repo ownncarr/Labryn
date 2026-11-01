@@ -1413,3 +1413,35 @@ def test_funding_never_goes_down(tmp_path, monkeypatch):
     loop._raise_funding()
 
     assert loop.budget.max_total_tokens == before
+
+
+def test_derived_funding_tracks_the_runs_measured_step_cost(tmp_path, monkeypatch):
+    from app.config import settings
+    from app.engines.agent_loop import AgentLoop
+    from app.engines.llm.budget import LEDGER, TokenUsage
+
+    monkeypatch.setattr(settings, "WORKSPACE_ROOT", tmp_path)
+    loop = AgentLoop("proj-measured-funding", max_steps=12)
+    original = loop.budget.max_total_tokens
+    try:
+        LEDGER.record(loop.scope, TokenUsage(input_tokens=180_000, calls=4))
+        loop._raise_funding(steps_taken=3)
+        assert loop.budget.max_total_tokens >= 180_000 + 10 * 60_000
+        assert loop.budget.max_total_tokens > original
+    finally:
+        LEDGER.reset(loop.scope)
+
+
+def test_measured_spend_never_overrides_an_explicit_token_cap(tmp_path, monkeypatch):
+    from app.config import settings
+    from app.engines.agent_loop import AgentLoop
+    from app.engines.llm.budget import LEDGER, TokenUsage
+
+    monkeypatch.setattr(settings, "WORKSPACE_ROOT", tmp_path)
+    loop = AgentLoop("proj-explicit-funding", max_steps=12, max_tokens=100_000)
+    try:
+        LEDGER.record(loop.scope, TokenUsage(input_tokens=80_000, calls=2))
+        loop._raise_funding(steps_taken=2)
+        assert loop.budget.max_total_tokens == 100_000
+    finally:
+        LEDGER.reset(loop.scope)

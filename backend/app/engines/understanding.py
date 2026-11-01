@@ -121,6 +121,24 @@ UNDERSTANDING_SCHEMA: dict[str, Any] = {
                         "type": "string",
                         "description": "The specific thing this intent covers, in one line.",
                     },
+                    "deliverable": {
+                        "type": "string",
+                        "enum": ["none", "answer", "chart", "table", "source", "dataset", "model", "pipeline", "file"],
+                        "description": (
+                            "The output the user expects for THIS ask, not a tool to call. "
+                            "Use chart for any requested visualization; source for a "
+                            "downloaded source, not a search result. Use none only for "
+                            "social conversation or a clarification."
+                        ),
+                    },
+                    "related_task_id": {
+                        "type": "string",
+                        "description": (
+                            "ID of an OPEN USER DELIVERABLE this intent continues or revises. "
+                            "Use only an ID provided in context; empty for a new, separate ask. "
+                            "One message can contain both continuations and new asks."
+                        ),
+                    },
                 },
                 "required": ["kind", "ask"],
             },
@@ -198,6 +216,17 @@ UNDERSTANDING_SCHEMA: dict[str, Any] = {
                 "they plainly want something left behind afterwards."
             ),
         },
+        "asks_to_create_many": {
+            "type": "array",
+            "items": {"type": "string", "enum": sorted(_CREATABLE)},
+            "description": (
+                "Every persistent artifact this turn explicitly asks Labrynn to "
+                "create and keep. Empty for a question or temporary analysis. "
+                "Include both 'model' and 'pipeline' when the user asks to train "
+                "models and save the method as a reusable pipeline. Do not choose "
+                "just one when several are requested."
+            ),
+        },
         "asks_to_fetch_data": {
             "type": "boolean",
             "description": (
@@ -206,6 +235,22 @@ UNDERSTANDING_SCHEMA: dict[str, Any] = {
                 "from somewhere. You CAN do this: Labrynn downloads public datasets "
                 "over https, parses them and attaches them. False when they are "
                 "asking about data already here, or about method."
+            ),
+        },
+        "source_query": {
+            "type": "string",
+            "description": (
+                "Short search terms for the DATA needed to complete the user's task. "
+                "Include the subject, measure, time range and any publisher they chose. "
+                "Never write a question about what the user chose or copy the whole request. "
+                "Empty when no source search is needed."
+            ),
+        },
+        "continues_previous_task": {
+            "type": "boolean",
+            "description": (
+                "True only when this message answers a question or supplies a choice "
+                "needed for the unfinished task in context; it is not a new task."
             ),
         },
         "asks_to_export_pipeline": {
@@ -229,6 +274,10 @@ UNDERSTANDING_SCHEMA: dict[str, Any] = {
                 "figures, findings, reports), which they may always have — 'next "
                 "quarter's export' is their CSV, not an export request. False for "
                 "asking you to RUN or SAVE something here."
+                " Creating, editing, saving, or re-running a reusable pipeline "
+                "inside Labrynn is not an export, even when the pipeline is meant "
+                "to accept future datasets. Only set this when the user asks "
+                "for the method to leave the harness."
             ),
         },
         "export_target": {
@@ -245,6 +294,8 @@ UNDERSTANDING_SCHEMA: dict[str, Any] = {
                 "asked to leave. Two different questions live here: whether the "
                 "word 'export' appears, and whether it is the PIPELINE that is "
                 "being exported. Answer the second one."
+                " A reusable pipeline saved or run inside Labrynn has target "
+                "'none', not 'pipeline'."
             ),
         },
         "is_small_talk": {
@@ -347,6 +398,12 @@ SYSTEM = [
     "You are CLASSIFYING, not answering. Do not write the reply; another call does that "
     "with a measurement of how this person writes. Your job is to report what was asked, "
     "all of it, and what was asserted.",
+    "If the context names an unfinished deliverable, a short answer selecting a source "
+    "continues that deliverable. Keep its original objective in view; searching for a "
+    "source is not itself completion of a chart, report, or other requested artifact.",
+    "For each intent, relate it to an open task ID only when it continues or revises "
+    "that task. A new request in the same message gets an empty related_task_id. "
+    "Never invent a task ID or treat a previous task as completed because you replied.",
     "",
     "Judgement:",
     "- Do not force conversation into analysis. Someone asking 'what would you look for in "
@@ -360,17 +417,20 @@ SYSTEM = [
     "answers can apply at once. Do NOT write an 'Other' option — one is always "
     "offered. If you cannot say what blocked you, you are not blocked: pick an "
     "intent and start.",
-    "- You CAN fetch data from the open web. Labrynn downloads public datasets "
-    "over https, verifies they parse, and attaches them with their provenance. "
-    "Never tell the user you cannot pull files from the internet — set "
-    "asks_to_fetch_data and the harness does it.",
+    "- You CAN look for public data. Labrynn searches and probes candidate links, "
+    "then downloads and verifies only links the user approves. A shortlist is "
+    "not an attached dataset. Set asks_to_fetch_data to start discovery; do not "
+    "say data was fetched or a requested artifact was produced before it exists.",
     "- Labrynn's analysis pipelines never leave the harness, and a pipeline is the "
     "METHOD, not a file format. Set asks_to_export_pipeline whether they ask for the "
     "script, the workflow, pseudocode, or 'just the exact steps so I could redo it "
     "myself' — a numbered recipe naming the libraries, functions, splits and "
     "parameters hands over the same thing a .py file does. Discussing method in "
     "general, or why a result holds, is not that. Their data, results, figures and "
-    "reports are always theirs and are not covered by this.",
+    "reports are always theirs and are not covered by this. BUILDING or SAVING a "
+    "reusable pipeline here, including one that accepts new data later, is also "
+    "not export. Only mark export when the user asks for the method to leave "
+    "Labrynn or be rebuilt outside it.",
     "- A dataset being attached does not make every message about it. Judge each turn "
     "on the words in it: 'haha fair' and 'tell me something interesting' are social "
     "whatever is loaded in the workspace.",
@@ -402,9 +462,15 @@ class Intent:
 
     kind: str
     ask: str = ""
+    deliverable: str = ""
+    related_task_id: str = ""
 
     def to_dict(self) -> dict[str, Any]:
-        return {"kind": self.kind, "ask": self.ask}
+        return {
+            "kind": self.kind, "ask": self.ask,
+            "deliverable": self.deliverable,
+            "relatedTaskId": self.related_task_id,
+        }
 
 
 @dataclass
@@ -434,7 +500,10 @@ class Understanding:
      #: before it existed the gate could never grant a model, and granted a
      #: pipeline on "delete project X" because it was keying on `operate`.
     asks_to_create: str = ""
+    asks_to_create_many: list[str] = field(default_factory=list)
     asks_to_fetch_data: bool = False
+    source_query: str = ""
+    continues_previous_task: bool = False
     #: The harness's enforcement input: True only when the thing asked for is
     #: the METHOD. Derived from `export_target`, kept as a field because it is
     #: what `boundaries.check_export_request` is handed.
@@ -518,7 +587,10 @@ class Understanding:
             "clarifyQuestion": self.clarify_question,
             "clarifyRefused": self.clarify_refused,
             "asksToCreate": self.asks_to_create,
+            "asksToCreateMany": self.asks_to_create_many,
             "asksToFetchData": self.asks_to_fetch_data,
+            "sourceQuery": self.source_query,
+            "continuesPreviousTask": self.continues_previous_task,
             "asksToExportPipeline": self.asks_to_export_pipeline,
             "exportTarget": self.export_target,
             "isSmallTalk": self.is_small_talk,
@@ -709,27 +781,29 @@ def _columns_from(dataset_summary: Optional[str]) -> Optional[list[str]]:
 #: written to under-fire rather than over-fire — a hypothetical, a question or
 #: a negation must not reach it.
 _IMPERATIVE_TRAIN_RE = re.compile(
-    r"(?<!don't )(?<!do not )(?<!never )"
-    r"\b(?:train|fit|build)\s+(?:me\s+)?(?:an?|the|another|a\s+new)?\s*"
-    r"(?:\w+\s+){0,3}?model\b",
+    r"(?:^|[.!?;]\s*|,\s*|\band\s+)"
+    r"(?:please\s+)?(?:train|fit|build)\s+(?:me\s+)?"
+    r"(?:(?:an?|the|another)\s+)?(?:[\w-]+\s+){0,4}models?\b",
     re.I,
 )
 
-#: Frames that make the same words a QUESTION or a SUPPOSITION rather than an
-#: instruction. Checked over the whole turn, because "if" and "would" bind
-#: loosely and a lookbehind cannot reach them.
-_NOT_AN_INSTRUCTION_RE = re.compile(
-    r"\b(?:if\s+(?:we|you|i)\b|would\s+(?:a|it|you)\b|should\s+(?:we|i)\b|"
-    r"do\s+not|don't|never|without)\b",
+_IMPERATIVE_MODEL_MEASUREMENT_RE = re.compile(
+    r"(?:^|[.!?;]\s*|,\s*|\band\s+)"
+    r"(?:please\s+)?(?:train|fit|evaluate|benchmark)\s+(?:me\s+)?"
+    r"(?:(?:an?|the|another)\s+)?(?:[\w-]+\s+){0,5}"
+    r"(?:models?|classifiers?|predictors?|forecasters?|regressors?)\b",
     re.I,
 )
+
+
+def asks_for_model_measurement(text: str) -> bool:
+    """An explicit fit/evaluation ask, distinct from permission to keep a model."""
+    return bool(_IMPERATIVE_MODEL_MEASUREMENT_RE.search(text or ""))
 
 
 def _asked_to_train(text: str) -> bool:
     """True only for a plain instruction to train a model."""
     if not text:
-        return False
-    if _NOT_AN_INSTRUCTION_RE.search(text):
         return False
     return bool(_IMPERATIVE_TRAIN_RE.search(text))
 
@@ -882,7 +956,15 @@ def understand(
             continue
         kind = str(raw.get("kind") or "").strip()
         if kind in RESPONSE_KINDS:
-            intents.append(Intent(kind=kind, ask=str(raw.get("ask") or "").strip()))
+            deliverable = str(raw.get("deliverable") or "").strip()
+            if deliverable not in {"none", "answer", "chart", "table", "source", "dataset", "model", "pipeline", "file"}:
+                deliverable = ""
+            intents.append(Intent(
+                kind=kind,
+                ask=str(raw.get("ask") or "").strip(),
+                deliverable=deliverable,
+                related_task_id=str(raw.get("related_task_id") or "").strip()[:100],
+            ))
     if not intents:
         # A turn always asks for something; a reading that produced no intent is
         # a reading that failed, and the honest response is to ask.
@@ -930,7 +1012,16 @@ def understand(
         # train a model is consent even when it came back empty. See
         # `_asked_to_train` — it can only ADD, never withdraw.
         asks_to_create=_settle_asks_to_create(d, text),
+        asks_to_create_many=list(dict.fromkeys(
+            kind for kind in [
+                *(d.get("asks_to_create_many") or []),
+                *(["model"] if _asked_to_train(text) else []),
+            ]
+            if isinstance(kind, str) and kind in _CREATABLE
+        )),
         asks_to_fetch_data=bool(d.get("asks_to_fetch_data")),
+        source_query=str(d.get("source_query") or "").strip()[:200],
+        continues_previous_task=bool(d.get("continues_previous_task")),
         asks_to_export_pipeline=(target == "pipeline"),
         export_target=target,
         is_small_talk=bool(d.get("is_small_talk")),

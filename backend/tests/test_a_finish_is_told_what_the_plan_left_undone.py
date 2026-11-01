@@ -66,6 +66,16 @@ def _row(action, reason=UNEXPLAINED):
     return {"action": action, "reason": reason, "label": action}
 
 
+def test_fallback_analysis_steps_do_not_block_an_answer(temp_workspace):
+    from app.engines.planner import _deterministic_plan
+    from app.engines.agent_loop import Step
+
+    loop = AgentLoop("proj-fallback-answer", save_pipeline=False)
+    loop._adopt_plan(_deterministic_plan("What does this record say?", None))
+    steps = [Step(0, "", "read_file", {"path": "record.md"}, "record read", True, 0.0)]
+    assert loop._unmet_obligations(steps) == ""
+
+
 # ---------------------------------------------------------------------------
 # 1. The reader reaches the door
 # ---------------------------------------------------------------------------
@@ -169,7 +179,7 @@ def test_the_finish_door_actually_calls_it():
     from app.engines import agent_loop
 
     src = inspect.getsource(agent_loop.AgentLoop.run)
-    assert "self._unmet_obligations()" in src, (
+    assert "self._unmet_obligations(result.steps)" in src, (
         "the reader exists and the finish door does not call it"
     )
 
@@ -185,7 +195,7 @@ def test_it_cannot_cost_a_second_bounce():
     from app.engines import agent_loop
 
     src = inspect.getsource(agent_loop.AgentLoop.run)
-    door = src[src.index("self._unmet_obligations()"):][:1200]
+    door = src[src.index("self._unmet_obligations(result.steps)"):][:1200]
     assert "self._finish_bounced = True" in door, (
         "the refusal list no longer sets the single-bounce flag, so this check "
         "could trap a run instead of costing it one turn"

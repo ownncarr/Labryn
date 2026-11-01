@@ -56,13 +56,6 @@ const ACCOUNT_PLAN = 'Pro plan';
 const AVATAR_URL =
   'https://api.dicebear.com/9.x/notionists/svg?seed=Onkar&backgroundColor=b6e3f4,c0aede,ffd5dc';
 
-/** A count, or the dash. A profile cached by an older build can be missing a
- *  figure the live API always sends, and `?? 0` there would print a measurement
- *  nobody took — "0 rows" for a file with eight million. */
-function num(n: number | undefined | null): string {
-  return typeof n === 'number' ? n.toLocaleString() : NONE;
-}
-
 /** "today 15:31" / "yesterday 17:40" / "8 Sep". Returns the em dash rather than
  *  "Invalid Date" for the two timestamp formats the harness mixes (`createdAt`
  *  is space-separated and TZ-less, step timestamps are ISO+00:00). */
@@ -381,40 +374,6 @@ export default function WelcomePage() {
   );
 
 
-  /** The profile whose columns the suggestion strip and the composer status
-   *  line are written from — and it is named on screen, because it belongs to
-   *  the last workspace opened, not to this composer. A newly attached file has
-   *  no profile yet, so while one is attached under a different name the strip
-   *  stays quiet rather than describing the wrong columns. */
-  const profile = activeProject?.dataset ?? null;
-  const profileApplies = !!profile && (!file || file.name === profile.fileName);
-
-  /** The mono line under the composer: rows, columns, and the type census —
-   *  all four read straight off the profile. "5 usable as features, 2 dropped"
-   *  from the reference is NOT here: the harness sends no feature selection, and
-   *  a usability rule invented in the view would be a number with no run behind
-   *  it. */
-  const profileLine = useMemo(() => {
-    if (!profile) return null;
-    const cols = profile.columns ?? [];
-    const census = ['numeric', 'categorical', 'datetime', 'boolean', 'text']
-      .map((t) => [t, cols.filter((c) => c.type === t).length] as const)
-      .filter(([, n]) => n > 0)
-      .map(([t, n]) => `${n} ${t}`)
-      .join(', ');
-    const nulls = cols.filter((c) => (c.nullCount ?? 0) > 0).length;
-    return [
-      profile.fileName,
-      // The reference reads "profiled 15:24". The harness stamps no time on a
-      // profile, so the slot is kept and the figure is a dash — the shape of
-      // the sentence is the design, the invented clock would be the lie.
-      `profiled ${NONE}`,
-      `${num(profile.rowCount)} rows × ${num(profile.columnCount)} columns`,
-      census || NONE,
-      `${nulls} with missing values`,
-    ].join(' — ');
-  }, [profile]);
-
   return (
     // The same ground the workspace uses. Without it the shelf panes faded out
     // into a page of exactly their own value at the foot, so they had nothing
@@ -574,10 +533,7 @@ export default function WelcomePage() {
               </button>
             </div>
 
-            {/* The status line: what is known about the data in play, in mono,
-                on one line. An attached file has NOT been profiled — the upload
-                happens on send — and saying so is the difference between a
-                promise and a claim. */}
+            {/* An attached file has not been profiled until it is sent. */}
             {file && (
               <div className="mt-2 flex items-baseline justify-center gap-2 px-1">
                 <span className="state-dot mt-[0.35rem]" />
@@ -587,13 +543,6 @@ export default function WelcomePage() {
                 </span>
               </div>
             )}
-            {profileLine && (!file || profileApplies) && (
-              <div className="mt-2 flex items-baseline justify-center gap-2 px-1">
-                <span className="state-dot state-dot-measured mt-[0.35rem]" />
-                <span className="t-2xs font-mono text-[var(--text-muted)]">{profileLine}</span>
-              </div>
-            )}
-
             {/* The composer used to stay fully inviting while the harness was
                 unreachable, so the user found out by typing a question and pressing
                 Enter. The list request has already failed by then; say so. */}

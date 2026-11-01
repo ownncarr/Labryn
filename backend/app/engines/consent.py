@@ -235,7 +235,8 @@ def gate(
     # `asks_to_create` is the model's own answer to the exact question this
     # gate asks, narrowed on parse to the kinds the product actually has.
     asked = (getattr(understanding, "asks_to_create", "") or "").strip().lower()
-    if asked == kind:
+    asked_many = getattr(understanding, "asks_to_create_many", ()) or ()
+    if asked == kind or kind in asked_many:
         return Decision(kind, Consent.GRANTED,
                         reason=f"The turn asked outright for a {kind} to be created.",
                         ask=understanding.restatement)

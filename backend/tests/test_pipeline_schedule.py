@@ -31,6 +31,7 @@ refuses_rather_than_queues` already asserts more about it than a test here
 could ("a refused refresh releases nothing it took"). A row that passes with
 every line of this change deleted reads as coverage and is absent.
 """
+import asyncio
 import pathlib
 
 import pytest
@@ -40,7 +41,8 @@ from app import store
 from app.api import signals as api_signals
 from app.engines import signals as sig
 from app.engines.pipeline_config import NOT_YET_REASONS
-from app.engines.pipeline_engine import PipelineEngine
+from app.engines.pipeline_engine import PipelineEngine, PipelineStep
+from app.engines.agent_loop import AgentLoop
 from app.main import app as real_app
 from tests.conftest import code_text
 
@@ -146,6 +148,142 @@ def test_a_scheduled_pipeline_is_due_and_the_clock_runs_it(client):
     assert after["computedAt"], "a value with no computedAt cannot be aged"
     # And the clock has re-armed itself, so this is a schedule and not one shot.
     assert after["refresh"]["nextDueAt"]
+
+
+def test_chat_design_action_uses_the_same_validated_schedule(client):
+    from app.engines.agent_loop import compressed_action_schema
+
+    branches = compressed_action_schema({"design_pipeline"})["anyOf"]
+    design_branch = next(
+        branch for branch in branches
+        if branch["properties"]["tool"].get("enum") == ["design_pipeline"]
+    )
+    assert {"action", "slug", "args"} <= set(design_branch["properties"])
+    pipeline_id, dataset_path = _pipeline(name="chat-clock")
+    _run(pipeline_id, dataset_path)
+    loop = AgentLoop(PID, max_steps=1)
+    action = {
+        "action": "schedule",
+        "slug": "chat-clock-signal",
+        "args": [
+            {"column": "pipeline_id", "value": pipeline_id},
+            {"column": "interval_sec", "value": str(sig.MIN_INTERVAL_SEC)},
+            {"column": "output_step", "value": "0"},
+            {"column": "output_key", "value": "r"},
+            {"column": "dataset_path", "value": dataset_path},
+        ],
+    }
+    observation, ok, error_class = loop._dispatch("design_pipeline", action)
+    assert ok, observation
+    assert error_class is None
+    assert "chat-clock-signal" in observation
+    assert "chat-clock-signal" in sig.due_slugs()
+
+    action["slug"] = "bad-output-signal"
+    action["args"] = [
+        {**pair, "value": "missing"} if pair["column"] == "output_key" else pair
+        for pair in action["args"]
+    ]
+    refusal, ok, error_class = loop._dispatch("design_pipeline", action)
+    assert not ok
+    assert error_class == "InvalidArguments"
+    assert "Schedule refused" in refusal
+    assert sig.get_signal("bad-output-signal") is None
+
+    action["slug"] = "no-step-signal"
+    action["args"] = [
+        pair for pair in action["args"] if pair["column"] != "output_step"
+    ]
+    refusal, ok, _ = loop._dispatch("design_pipeline", action)
+    assert not ok
+    assert "do not infer a default" in refusal
+    assert sig.get_signal("no-step-signal") is None
+
+
+def test_the_running_clock_refreshes_due_pipelines_without_a_manual_tick(client):
+    response, pipeline_id = _schedule(client, "clock-owned")
+    assert response.status_code == 201, response.text
+
+    async def observe_two_refreshes():
+        task = asyncio.create_task(sig.clock(interval_sec=0.01))
+        try:
+            for _ in range(300):
+                if (sig.get_signal("clock-owned")["version"] or 0) >= 1:
+                    break
+                await asyncio.sleep(0.01)
+            assert sig.get_signal("clock-owned")["version"] == 1
+            with store.connect() as connection:
+                connection.execute(
+                    "UPDATE signals SET next_due_at = datetime('now', '-1 second') WHERE slug = ?",
+                    ("clock-owned",),
+                )
+            for _ in range(300):
+                if (sig.get_signal("clock-owned")["version"] or 0) >= 2:
+                    break
+                await asyncio.sleep(0.01)
+            assert sig.get_signal("clock-owned")["version"] == 2
+        finally:
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+
+    asyncio.run(observe_two_refreshes())
+    assert len(store.pipeline_runs(pipeline_id)) == 2
+
+
+def test_a_source_first_pipeline_schedules_without_a_dummy_dataset(client):
+    code = (
+        "import json\n"
+        "print('<<<LABRYNN_RESULT>>>' + json.dumps({'reading': 7}) + '<<<END>>>')\n"
+    )
+    pipeline_id = PipelineEngine.save(PID, "source-first", [
+        PipelineStep(capability="sandbox_execute_python", args={"code": code}),
+    ])
+    first = client.post(f"/api/pipelines/{pipeline_id}/run", json={})
+    assert first.status_code == 200 and first.json()["status"] == "complete", first.text
+    assert first.json()["results"][0]["resultKeys"] == [
+        {"key": "reading", "kind": "number"},
+    ]
+    scheduled = client.post(
+        f"/api/projects/{PID}/pipelines/{pipeline_id}/schedule",
+        json={"slug": "source-first-reading", "intervalSec": 900,
+              "outputSpec": {"step": 0, "key": "reading", "kind": "number"}},
+    )
+    assert scheduled.status_code == 201, scheduled.text
+    assert sig.tick()["results"][0]["outcome"] == "ok"
+    assert sig.get_signal("source-first-reading")["value"] == pytest.approx(7)
+
+
+def test_a_schedule_refuses_an_input_only_a_person_can_select(client):
+    pipeline_id = PipelineEngine.save(PID, "manual input", [
+        PipelineStep(
+            capability="sandbox_execute_python",
+            args={"code": "print('${INPUT:source}')"},
+            bindings=["INPUT:source"], node_id="source",
+        ),
+    ])
+    response = client.post(
+        f"/api/projects/{PID}/pipelines/{pipeline_id}/schedule",
+        json={"slug": "manual-only", "intervalSec": 900,
+              "outputSpec": {"step": 0, "key": "reading", "kind": "number"}},
+    )
+    assert response.status_code == 409, response.text
+    assert "upstream source" in response.json()["detail"]
+    assert sig.get_signal("manual-only") is None
+
+
+def test_a_schedule_refuses_a_missing_seed_dataset(client):
+    pipeline_id, _ = _pipeline(name="needs-seed")
+    response = client.post(
+        f"/api/projects/{PID}/pipelines/{pipeline_id}/schedule",
+        json={"slug": "seedless", "intervalSec": 900,
+              "outputSpec": {"step": 0, "key": "r", "kind": "number"}},
+    )
+    assert response.status_code == 409, response.text
+    assert "datasetPath" in response.json()["detail"]
+    assert sig.get_signal("seedless") is None
 
 
 # No row here asserting that the cadence was NOT copied onto the pipeline's

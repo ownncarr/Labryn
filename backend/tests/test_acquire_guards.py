@@ -32,6 +32,76 @@ def test_ssrf_and_scheme_are_refused(url):
         _check_url(url)
 
 
+def test_missing_source_replans_instead_of_retrying(monkeypatch, temp_workspace):
+    from app.engines.agent_loop import AgentLoop
+
+    def missing(url, project_id):
+        raise AcquisitionError("The server returned 404 for that link.", status_code=404)
+
+    monkeypatch.setattr(A, "download", missing)
+    result = A.fetch_source("https://example.org/missing.csv", "missing-source")
+    assert result["statusCode"] == 404
+    loop = AgentLoop("missing-source", max_steps=2)
+    observation, ok, error_class = loop._dispatch(
+        "fetch_source", {"url": "https://example.org/missing.csv"}
+    )
+    assert not ok
+    assert error_class == "terminal_permanent"
+    assert "another published source" in observation
+
+
+def test_transient_source_failure_remains_retryable(monkeypatch, temp_workspace):
+    from app.engines.agent_loop import AgentLoop
+
+    def unavailable(url, project_id):
+        raise AcquisitionError("The server timed out.")
+
+    monkeypatch.setattr(A, "download", unavailable)
+    result = A.fetch_source("https://example.org/data.csv", "slow-source")
+    assert result["statusCode"] is None
+    loop = AgentLoop("slow-source", max_steps=2)
+    _, ok, error_class = loop._dispatch(
+        "fetch_source", {"url": "https://example.org/data.csv"}
+    )
+    assert not ok
+    assert error_class == "ExecutionFailed"
+
+
+def test_search_can_reach_public_source_discovery_without_certifying_a_candidate(
+    monkeypatch, temp_workspace
+):
+    from app.engines.agent_loop import AgentLoop, compressed_action_schema
+
+    branches = compressed_action_schema({"web_search"})["anyOf"]
+    search_branch = next(
+        branch for branch in branches
+        if branch["properties"]["tool"].get("enum") == ["web_search"]
+    )
+    assert {"query", "kind"} <= set(search_branch["properties"])
+
+    called = []
+
+    def discover(query, *, kind):
+        called.append((query, kind))
+        return [A.Candidate(url="https://example.org/observations.csv", title="Observations")]
+
+    monkeypatch.setattr(A, "discover", discover)
+    loop = AgentLoop("source-discovery", max_steps=2)
+    observation, ok, error_class = loop._dispatch(
+        "web_search", {"query": "public observations", "kind": "dataset"}
+    )
+    assert ok and error_class is None
+    assert called == [("public observations", "dataset")]
+    assert "https://example.org/observations.csv" in observation
+    assert "NOT ATTACHED OR VERIFIED" in observation
+
+    refusal, ok, error_class = loop._dispatch(
+        "web_search", {"query": "public observations", "kind": "unknown"}
+    )
+    assert not ok and error_class == "InvalidArguments"
+    assert "kind must be" in refusal
+
+
 def test_path_traversal_cannot_escape_the_data_directory():
     """A URL path is not a filesystem path. It must not become one."""
     name = _safe_name("https://x.com/a/../../etc/passwd", "text/csv")

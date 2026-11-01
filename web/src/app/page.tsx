@@ -609,6 +609,34 @@ export default function Home() {
             </article>
           ))}
         </div>
+
+        <div className="glass-card mt-4 grid overflow-hidden rounded-[2rem] lg:grid-cols-[1.1fr_0.9fr]">
+          <div className="p-7 sm:p-10">
+            <p className="eyebrow">Local execution</p>
+            <h3 className="mt-4 max-w-2xl text-3xl font-semibold tracking-[-0.05em] text-white sm:text-5xl">
+              Keep the model and the lab on your machine.
+            </h3>
+            <p className="mt-5 max-w-2xl text-base leading-8 text-slate-400">
+              Labrynn keeps datasets, code execution, artifacts, and research state local. With Ollama integration, model inference can run on your machine too, without sending prompts or papers to a hosted model API.
+            </p>
+            <p className="mt-5 text-sm text-slate-500">
+              Ollama integration is in development. Fetching external sources still requires a network connection.
+            </p>
+          </div>
+          <div className="flex flex-col justify-center gap-3 border-t border-white/[0.08] bg-black/20 p-7 font-mono text-sm lg:border-l lg:border-t-0 lg:p-10">
+            {[
+              ["01", "Your files and research state", "on device"],
+              ["02", "Scripts and experiments", "on device"],
+              ["03", "Ollama model inference", "on device"],
+            ].map(([number, label, location]) => (
+              <div key={number} className="flex items-center gap-4 rounded-xl border border-white/[0.08] bg-white/[0.035] px-4 py-3">
+                <span className="text-cyan-100/70">{number}</span>
+                <span className="min-w-0 flex-1 text-slate-200">{label}</span>
+                <span className="shrink-0 text-xs text-slate-500">{location}</span>
+              </div>
+            ))}
+          </div>
+        </div>
       </section>
 
       <section id="access" className="mx-auto w-full max-w-[1500px] px-5 py-20 pb-28 sm:px-8">

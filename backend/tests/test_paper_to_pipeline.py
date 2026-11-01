@@ -60,6 +60,29 @@ def test_the_first_two_steps_of_a_reproduction_are_promotable(tool, capability):
     assert "project_id" in schema["required"]
 
 
+def test_model_pipeline_carries_declared_feature_exclusion(saved):
+    from app.engines import workspace_tools as wt
+
+    project_id = saved("proj-model-schema-replay")
+    source_dir = wt.project_root(project_id) / "data"
+    source_dir.mkdir(exist_ok=True)
+    (source_dir / "records.data").write_text(
+        "1001,A,1,2,3,4,5,6\n1002,B,2,3,4,5,6,7\n1003,A,3,4,5,6,7,8\n"
+    )
+    (source_dir / "records.names").write_text(
+        "Number of attributes: 8\n1) ID number\n2) Result\n- predicting field 2\n"
+    )
+    pipeline_id = PipelineEngine.from_agent_steps(
+        project_id, "fit on declared schema",
+        [{"tool": "train_model", "ok": True,
+          "args": {"path": "data/records.data", "target": "column_2"}}],
+        dataset_path="data/records.data",
+    )
+    record = store.get_pipeline(pipeline_id)
+    assert record["steps"][0]["capability"] == "model_train"
+    assert record["steps"][0]["args"]["exclude_columns"] == ["column_1"]
+
+
 # ---------------------------------------------------------------------------
 # A self-named output is not a stale read
 # ---------------------------------------------------------------------------
@@ -197,3 +220,95 @@ def test_a_verdict_submitted_inline_is_refused_at_promotion(saved):
         )
     assert any("inline" in d for d in dropped), dropped
     assert any("values_path" in d for d in dropped), dropped
+
+
+def test_a_promoted_reproduction_recomputes_on_new_rows(saved, temp_workspace):
+    project = saved("proj-fresh-reproduction")
+    data = temp_workspace / project / "data"
+    data.mkdir(parents=True, exist_ok=True)
+    first = data / "first.csv"
+    second = data / "second.csv"
+    first.write_text("value\n2\n4\n", encoding="utf-8")
+    second.write_text("value\n10\n14\n", encoding="utf-8")
+    code = (
+        "import json, pandas as pd\n"
+        "from pathlib import Path\n"
+        "value = pd.read_csv('data/first.csv')['value'].mean()\n"
+        "Path('data/measured.json').write_text(json.dumps({'mean': float(value)}))\n"
+    )
+    pipeline_id = PipelineEngine.from_agent_steps(
+        project, "compare a reported mean", [
+            {"tool": "run_python", "ok": True, "thought": "measure mean",
+             "args": {"code": code}},
+            {"tool": "reproduce", "ok": True, "thought": "compare with paper",
+             "args": {"claims": [{"id": "mean", "quantity": "mean value",
+                                  "claimed": 3.0,
+                                  "method": ["Compute the arithmetic mean of every present value in the input table."],
+                                  "tolerance": 0.01}],
+                      "values_path": "data/measured.json"}},
+        ], dataset_path="data/first.csv",
+    )
+    earlier = PipelineEngine.run(pipeline_id, dataset_path=str(first))
+    later = PipelineEngine.run(pipeline_id, dataset_path=str(second))
+    assert earlier["status"] == "complete", earlier
+    assert later["status"] == "complete", later
+    assert earlier["results"][1]["output"]["verdicts"]["mean"] == "figure_match"
+    assert later["results"][1]["output"]["verdicts"]["mean"] == "figure_mismatch"
+    assert earlier["results"][1]["output"]["methodVerified"] is False
+    assert earlier["results"][1]["output"]["derivationVerified"] is False
+    assert "did not test each figure's dependence" in earlier["results"][1]["output"]["report"]
+    assert earlier["results"][1]["output"]["figureMatches"] == 1
+
+
+def test_a_promoted_reproduction_refreshes_from_new_input_on_the_clock(
+    saved, temp_workspace
+):
+    from app.engines.agent_loop import AgentLoop
+    from app.engines import signals
+
+    project = saved("proj-scheduled-reproduction")
+    data = temp_workspace / project / "data"
+    data.mkdir(parents=True, exist_ok=True)
+    first = data / "first.csv"
+    second = data / "second.csv"
+    first.write_text("value\n2\n4\n", encoding="utf-8")
+    second.write_text("value\n10\n14\n", encoding="utf-8")
+    code = (
+        "import json, pandas as pd\n"
+        "from pathlib import Path\n"
+        "value = pd.read_csv('data/first.csv')['value'].mean()\n"
+        "Path('data/measured.json').write_text(json.dumps({'mean': float(value)}))\n"
+    )
+    pipeline_id = PipelineEngine.from_agent_steps(
+        project, "recheck a reported figure", [
+            {"tool": "run_python", "ok": True, "args": {"code": code}},
+            {"tool": "reproduce", "ok": True, "args": {
+                "claims": [{"id": "mean", "quantity": "mean value", "claimed": 3.0,
+                            "method": ["Compute the arithmetic mean of every present value in the input table."],
+                            "tolerance": 0.01}],
+                "values_path": "data/measured.json",
+            }},
+        ], dataset_path="data/first.csv",
+    )
+    measured = PipelineEngine.run(pipeline_id, dataset_path=str(first))
+    assert measured["results"][1]["output"]["figureMatches"] == 1
+
+    loop = AgentLoop(project, max_steps=1)
+    observation, ok, error_class = loop._dispatch("design_pipeline", {
+        "action": "schedule", "slug": "reported-mean-refresh",
+        "args": [
+            {"column": "pipeline_id", "value": pipeline_id},
+            {"column": "interval_sec", "value": str(signals.MIN_INTERVAL_SEC)},
+            {"column": "output_step", "value": "1"},
+            {"column": "output_key", "value": "figureMatches"},
+            {"column": "dataset_path", "value": "data/second.csv"},
+        ],
+    })
+    assert ok and error_class is None, observation
+    assert "reported-mean-refresh" in signals.due_slugs()
+    tick = signals.tick()
+    assert tick["results"][0]["outcome"] == "ok", tick
+    refreshed = signals.get_signal("reported-mean-refresh")
+    assert refreshed["value"] == 0
+    assert refreshed["state"] == "current"
+    assert refreshed["refresh"]["nextDueAt"]

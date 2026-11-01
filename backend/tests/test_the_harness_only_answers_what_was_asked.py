@@ -199,8 +199,21 @@ def test_the_composer_refuses_counts_and_three_column_summaries():
             [("Pennard", 95.75, 4), ("Thrushel", 92.675, 4)]),
         ok=True, duration_sec=0.2,
     )
-    assert AgentLoop._measured_lead_summary([count_step]) == ""
-    assert AgentLoop._measured_lead_summary([three_col]) == ""
+    loop = _loop("which site leads, and by how much")
+    assert loop._measured_lead_summary([count_step]) == ""
+    assert loop._measured_lead_summary([three_col]) == ""
+
+
+def test_an_account_column_is_not_confused_with_a_count_aggregate():
+    loop = _loop("which account leads, and by how much")
+    step = Step(
+        index=4, thought="average by account", tool="transform_data",
+        args={"path": "x.csv", "ops": [{"op": "aggregate", "by": ["account"],
+                                            "agg": [{"column": "revenue", "value": "mean"}]}]},
+        observation="rowsOut: 2\n  North,12.5\n  South,10.0",
+        ok=True, duration_sec=0.2,
+    )
+    assert "North leads" in loop._measured_lead_summary([step])
 
 
 def test_artifact_gate_reads_deliverable_patterns_not_ordinary_verbs():
@@ -212,6 +225,8 @@ def test_artifact_gate_reads_deliverable_patterns_not_ordinary_verbs():
         "would this save us anything",
         "tell me what the table is saying",
         "is this file even usable",
+        "Using data/scribe_log.csv, how many lines did each engraver cut?",
+        "Read methods.pdf and explain its limitations.",
     ]
     for ask in false_positive_asks:
         assert AgentLoop._missing_requested_deliverable(ask, steps) == ""
@@ -226,6 +241,12 @@ def test_artifact_gate_reads_deliverable_patterns_not_ordinary_verbs():
     for ask in true_asks:
         assert "REQUESTED DELIVERABLE MISSING" in (
             AgentLoop._missing_requested_deliverable(ask, steps))
+
+    report = Step(index=1, thought="write", tool="write_file",
+                  args={"path": "summary.md"}, observation="saved", ok=True,
+                  duration_sec=0.1, produced=["summary.md"])
+    assert AgentLoop._missing_requested_deliverable(
+        "Create a report from data/scribe_log.csv", [report]) == ""
 
 
 def test_source_files_do_not_satisfy_requested_visual_deliverables():

@@ -226,7 +226,7 @@ export const RunCard: React.FC<{ state: RunState }> = ({ state: s }) => {
           <Disclosure
             summary={`What was measured, as the harness recorded it — ${answer.tail.length.toLocaleString()} characters`}
           >
-            <pre className="t-2xs max-h-[60vh] overflow-auto whitespace-pre-wrap font-mono text-[var(--text-faint)]">
+            <pre className="t-2xs max-h-[60vh] overflow-y-auto overflow-x-hidden whitespace-pre-wrap [overflow-wrap:anywhere] font-mono text-[var(--text-faint)]">
               {answer.tail}
             </pre>
           </Disclosure>
@@ -254,7 +254,7 @@ export const RunCard: React.FC<{ state: RunState }> = ({ state: s }) => {
         )}
         {p?.narrative && (
           <Disclosure summary="The report as the harness wrote it">
-            <pre className="t-xs whitespace-pre-wrap font-mono text-[var(--text-faint)]">{p.narrative}</pre>
+            <pre className="t-xs whitespace-pre-wrap [overflow-wrap:anywhere] font-mono text-[var(--text-faint)]">{p.narrative}</pre>
           </Disclosure>
         )}
         <Link href="/inspect" className="t-2xs inline-flex items-center gap-1 text-[var(--text-faint)] hover:text-[var(--text-secondary)]">

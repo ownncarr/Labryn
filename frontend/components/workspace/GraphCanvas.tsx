@@ -80,6 +80,33 @@ export const GraphCanvas: React.FC<Props> = ({
     id: string; dx: number; dy: number; x: number; y: number; moved: boolean;
   } | null>(null);
   const suppressClick = useRef(false);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const panOrigin = useRef<{ clientX: number; clientY: number; x: number; y: number } | null>(null);
+  const panned = useRef(false);
+
+  const startPan = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0 || (event.target as Element).closest('button')) return;
+    panOrigin.current = { clientX: event.clientX, clientY: event.clientY, ...pan };
+    panned.current = false;
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+
+  const movePan = (event: React.PointerEvent<HTMLDivElement>) => {
+    const origin = panOrigin.current;
+    if (!origin) return;
+    const x = origin.x + event.clientX - origin.clientX;
+    const y = origin.y + event.clientY - origin.clientY;
+    if (Math.abs(x - origin.x) > 3 || Math.abs(y - origin.y) > 3) panned.current = true;
+    setPan({ x, y });
+  };
+
+  const stopPan = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!panOrigin.current) return;
+    panOrigin.current = null;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+  };
 
   const onPointerDown = useCallback(
     (e: React.PointerEvent, p: Placed) => {
@@ -228,8 +255,30 @@ export const GraphCanvas: React.FC<Props> = ({
 
   return (
     <div
-      className="relative h-full w-full overflow-auto p-6"
-      onClick={() => onSelect(null)}
+      className="relative h-full w-full overflow-hidden p-6"
+      role="region"
+      aria-label="Pipeline canvas; drag empty space or use arrow keys to pan"
+      tabIndex={0}
+      onPointerDown={startPan}
+      onPointerMove={movePan}
+      onPointerUp={stopPan}
+      onPointerCancel={stopPan}
+      onKeyDown={(event) => {
+        const offsets: Record<string, [number, number]> = {
+          ArrowLeft: [60, 0], ArrowRight: [-60, 0], ArrowUp: [0, 60], ArrowDown: [0, -60],
+        };
+        const offset = offsets[event.key];
+        if (!offset) return;
+        event.preventDefault();
+        setPan((position) => ({ x: position.x + offset[0], y: position.y + offset[1] }));
+      }}
+      onClick={() => {
+        if (panned.current) {
+          panned.current = false;
+          return;
+        }
+        onSelect(null);
+      }}
     >
       <div
         className="relative"
@@ -238,11 +287,11 @@ export const GraphCanvas: React.FC<Props> = ({
         // this a half-drawn line stayed on screen until the next click.
         onPointerUp={() => finishLink(null)}
         style={{
-          width: size.w * zoom,
-          height: size.h * zoom,
+          width: size.w,
+          height: size.h,
           // The whole drawing scales as one, so edges and cards can never
           // disagree about where a node is.
-          transform: `scale(${zoom})`,
+          transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
           transformOrigin: '0 0',
         }}
       >

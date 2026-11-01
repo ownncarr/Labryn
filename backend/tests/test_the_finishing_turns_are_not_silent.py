@@ -26,16 +26,51 @@ against `ledgers/`, `backend/tests/`, `backend/scripts/` and `backend/app/`
 from __future__ import annotations
 
 import ast
+import asyncio
 import inspect
+import json
 
 import pytest
 
 from app.engines import agent_loop as _al
 from app.engines.agent_loop import AgentLoop, RunState
+from app.api import workflows
 
 RUSHLIGHT = {"phase": "gate"}
 GARBOARD = {"phase": "report"}
 DOMAINS = [pytest.param(RUSHLIGHT, id="rushlight"), pytest.param(GARBOARD, id="garboard")]
+
+
+def test_reconnected_reader_receives_current_phase_and_training_progress():
+    project_id = "proj-phase-replay"
+    workflows.active_workflows[project_id] = {
+        "steps": [],
+        "findings": [],
+        "phase": "gate",
+        "trainingProgress": {"phase": "candidate_started", "candidate": "baseline"},
+    }
+
+    async def read_backlog():
+        response = await workflows.stream_workflow(project_id)
+        frames = []
+        try:
+            for _ in range(2):
+                chunk = await anext(response.body_iterator)
+                frames.append(json.loads(chunk.removeprefix("data: ").strip()))
+        finally:
+            await response.body_iterator.aclose()
+        return frames
+
+    try:
+        frames = asyncio.run(read_backlog())
+    finally:
+        workflows.active_workflows.pop(project_id, None)
+        workflows.active_event_queues.pop(project_id, None)
+
+    assert [(frame["event"], frame["data"]) for frame in frames] == [
+        ("run_phase", {"phase": "gate"}),
+        ("training_progress", {"trainingProgress": {"phase": "candidate_started", "candidate": "baseline"}}),
+    ]
 
 
 def _bare() -> AgentLoop:
@@ -107,6 +142,8 @@ def test_the_finishing_turns_actually_announce_themselves():
             announced.append(node.args[0].value)
 
     assert "gate" in announced, "the gate still runs with nothing on the wire"
+    assert "deciding" in announced, "model decisions still run without a named phase"
+    assert "tool" in announced, "tools still run without a named phase"
     assert "concluding" in announced, "the conclusion is still silent"
     assert "report" in announced, "the report is still silent"
     assert len(announced) >= 4, (

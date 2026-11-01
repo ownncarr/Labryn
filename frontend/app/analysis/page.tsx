@@ -261,7 +261,7 @@ export default function WorkspacePage() {
           and files opened from the rail join it. The transcript cannot be
           closed, so it is a mode rather than a member of the list — the work
           always has somewhere to be. */}
-      <div className="pane flex min-h-0 flex-1 flex-col">
+      <div className="pane flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden">
         {/* CHAT IS THE ONE FIXED TAB. A Report tab lived here for an afternoon
             and the user removed it: the run's deliverable belongs in the
             conversation where the question was asked (the run card in
@@ -325,7 +325,7 @@ export default function WorkspacePage() {
           so the width goes to the middle: this is ~64px each of extra measure
           for both the question and the answer, which is what stopped them
           wrapping early. */}
-      <div className="flex min-h-0 flex-1 flex-col gap-2 lg:w-[21rem] lg:flex-none">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 lg:w-[21rem] lg:flex-none">
         <div
           className={`pane min-h-0 flex-[3] ${running ? 'pane-active pane-rail' : ''}`}
         >

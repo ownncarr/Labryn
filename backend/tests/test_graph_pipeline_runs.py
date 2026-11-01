@@ -20,6 +20,8 @@ which `to_steps` is careful to write. Three fields carried across a boundary
 and discarded on the far side.
 """
 
+from pathlib import Path
+
 import pytest
 
 from app import store
@@ -119,6 +121,72 @@ def test_a_graph_promoted_pipeline_actually_runs(workspace):
     assert results[0]["ok"] is True, results[0]
 
 
+def test_pipeline_run_keeps_plot_refs_even_when_stdout_is_truncated(workspace):
+    pid, _ = workspace
+    pipeline_id = PipelineEngine.save(pid, "plot output", [PipelineStep(
+        capability="sandbox_execute_python",
+        args={"code": "open('plots/chart.png', 'wb').write(b'plot')\nprint('x' * 3000)"},
+    )])
+    summary = PipelineEngine.run(pipeline_id)
+    assert summary["status"] == "complete", summary
+    assert summary["results"][0]["artifacts"] == ["plots/chart.png"]
+
+
+def test_pipeline_run_keeps_measured_values_even_when_stdout_is_truncated(workspace):
+    pid, _ = workspace
+    pipeline_id = PipelineEngine.save(pid, "measured output", [PipelineStep(
+        capability="sandbox_execute_python",
+        args={"code": "print('x' * 3000)\nprint('<<<LABRYNN_RESULT>>>{\"mad\": 0.51, \"method_scope\": \"holdout\"}<<<END>>>')"},
+    )])
+    summary = PipelineEngine.run(pipeline_id)
+    assert summary["status"] == "complete", summary
+    assert summary["results"][0]["resultValues"] == {"mad": 0.51, "method_scope": "holdout"}
+
+
+def test_pipeline_plot_is_recorded_per_run_and_old_bytes_survive(workspace, temp_workspace):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from app.api.workspace import router as workspace_router
+    from app.engines import run_graph
+
+    pid, first_dataset = workspace
+    second_dataset = temp_workspace / pid / "data" / "second.csv"
+    second_dataset.write_text("value\n2\n", encoding="utf-8")
+    pipeline_id = PipelineEngine.save(pid, "plot by input", [PipelineStep(
+        capability="sandbox_execute_python",
+        args={"code": "from pathlib import Path\nPath('plots/chart.png').write_bytes(Path(DATASET_PATH).read_bytes())",
+              "dataset_path": "${DATASET}"},
+        bindings=["DATASET"],
+    )])
+    first = PipelineEngine.run(pipeline_id, dataset_path=first_dataset)
+    second = PipelineEngine.run(pipeline_id, dataset_path=str(second_dataset))
+    same_content = PipelineEngine.run(pipeline_id, dataset_path=str(second_dataset))
+    assert first["status"] == second["status"] == "complete", (
+        first["results"][0].get("error"), second["results"][0].get("error")
+    )
+    assert same_content["status"] == "complete", same_content["results"]
+    versions = run_graph.versions_of(pid, "plots/chart.png")
+    assert {version["runId"] for version in versions} == {first["runId"], second["runId"]}
+    app = FastAPI()
+    app.include_router(workspace_router, prefix="/api")
+    client = TestClient(app)
+    endpoint = f"/api/workspace/{pid}/plot"
+    old = client.get(endpoint, params={"path": "plots/chart.png", "run": first["runId"]})
+    new = client.get(endpoint, params={"path": "plots/chart.png", "run": second["runId"]})
+    assert old.status_code == new.status_code == 200
+    assert old.content == Path(first_dataset).read_bytes()
+    assert new.content == second_dataset.read_bytes()
+    repeated = client.get(endpoint, params={"path": "plots/chart.png", "run": same_content["runId"]})
+    assert repeated.status_code == 200
+    assert repeated.content == new.content
+    assert client.get(endpoint, params={"path": "plots/chart.png", "run": "plrun-missing"}).status_code == 404
+    (temp_workspace / pid / "plots" / "chart.png").unlink()
+    recovered = client.get(endpoint, params={"path": "plots/chart.png", "run": first["runId"]})
+    assert recovered.status_code == 200
+    assert recovered.content == old.content
+
+
 def test_a_two_node_graph_runs_in_the_order_it_declared(workspace):
     """Order is the graph's job; everything about safety stays the engine's."""
     pid, dataset = workspace
@@ -142,6 +210,40 @@ def test_a_two_node_graph_runs_in_the_order_it_declared(workspace):
         "Profile the file",
         "Rank what moves revenue",
     ]
+
+
+def test_a_designed_relationship_node_executes_its_measurement(workspace, temp_workspace):
+    import random
+
+    pid, _ = workspace
+    path = temp_workspace / pid / "data" / "monthly.csv"
+    generator = random.Random(17)
+    drivers = [generator.gauss(0, 1) for _ in range(100)]
+    outcomes = [0.0] + [drivers[index - 1] + generator.gauss(0, 0.1)
+                        for index in range(1, 100)]
+    path.write_text(
+        "month,driver,outcome\n" + "".join(
+            f"{2020 + index // 12}-{index % 12 + 1:02d},"
+            f"{drivers[index]},{outcomes[index]}\n"
+            for index in range(100)
+        ), encoding="utf-8",
+    )
+    graph = G.PipelineGraph()
+    graph.add_node(G.KIND_SOURCE, "Monthly data", capability="dataset_profile",
+                   node_id="source", first=True)
+    graph.add_node(
+        G.KIND_RELATE, "Does driver precede outcome?",
+        capability="precedence_test", node_id="relation", needs=["source"],
+        args={"feature": "driver", "target": "outcome", "order_by": "month"},
+    )
+    pipeline_id = "pl-relationship"
+    store.save_pipeline(pipeline_id, pid, "relationship", 1, graph.to_steps(),
+                        graph=graph.as_dict())
+    result = PipelineEngine.run(pipeline_id, dataset_path=str(path))
+    assert result["status"] == "complete", result
+    measured = result["results"][1]["output"]
+    assert measured["test"] == "leadlag"
+    assert measured["direction"]
 
 
 def test_the_dataset_argument_is_still_refused_when_no_dataset_is_given(workspace):

@@ -153,6 +153,15 @@ async def instruct_node(
     _check_revision(if_revision, opened_at)
     node = _require_node(graph, node_id)
     problems = graph.validate()
+    from app.engines import delivery_tasks
+    from app.engines.understanding import Intent
+    import uuid
+
+    request_id = f"node-{uuid.uuid4().hex[:12]}"
+    delivery_tasks.record_request(
+        project_id, request_id, message,
+        [Intent("operate", message, deliverable="node_edit")],
+    )
 
     try:
         from app.engines.llm import Budget, LabrynnLLM, PromptPlan, turn_scope
@@ -235,6 +244,11 @@ async def instruct_node(
                 ),
             )
         save_draft(project_id, graph, config=cfg)
+        snapshot = node.as_dict()
+        delivery_tasks.record_node_edit(
+            project_id, request_id, node_id,
+            {key: snapshot[key] for key in changed},
+        )
 
     envelope = _envelope(project_id, graph, cfg)
     envelope["reply"] = reply or "Nothing changed."

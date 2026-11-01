@@ -60,6 +60,22 @@ def test_a_bare_reproduce_on_a_PAPER_turn_still_asks_for_arguments(loop):
     assert "nothing to work on" not in obs
 
 
+def test_a_paper_on_disk_outweighs_stale_reachability(loop, temp_workspace):
+    from app.engines import workspace_tools as wt
+
+    project_id = "paper-not-routed"
+    source_dir = wt.project_root(project_id) / "data"
+    source_dir.mkdir()
+    (source_dir / "study.pdf").write_bytes(b"%PDF-1.4 stub")
+    agent = loop(DATASET_TURN)
+    agent.project_id = project_id
+
+    observation, ok, error = agent._dispatch("reproduce", {"tool": "reproduce"})
+    assert ok is False
+    assert error == "InvalidArguments"
+    assert "needs 'claims'" in observation
+
+
 def test_an_unknown_reachability_falls_back_to_the_argument_message(loop):
     """`reachable_this_turn` is None before the first turn computes it. Claiming
     a tool is inapplicable on no information would be a guess."""

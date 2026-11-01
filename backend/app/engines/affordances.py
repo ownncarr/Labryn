@@ -222,7 +222,7 @@ ACQUISITION_DOORS: tuple[tuple[str, str, str], ...] = (
     ("read_document(path)", "the material is already here",
      "It is not rows: " + " ".join(_extract.SUPPORTED_SUFFIXES)
      + " — a scan arrives with its OCR confidence."),
-    ("fetch_api(url)", "GET one https URL the USER gave you",
+    ("fetch_api(url)", "GET one https URL supplied by the user or a recorded search",
      "It stores the bytes with their provenance; it does not parse them."),
 )
 
@@ -1038,6 +1038,38 @@ def _draft(r: _Reading, project_id: str) -> None:
     ))
 
 
+def _saved_pipelines(r: _Reading, project_id: str) -> None:
+    from app import store
+
+    pipelines = r.read(
+        "saved runnable pipelines",
+        lambda: store.list_pipelines(project_id),
+        "the saved pipeline list could not be read; do not assume a schedule can run",
+    )
+    if pipelines is UNREAD:
+        return
+    runnable = [
+        pipeline for pipeline in pipelines
+        if pipeline.get("version", 0) > 0 and pipeline.get("stepCount", 0) > 0
+    ]
+    if not runnable:
+        return
+    entries = "; ".join(
+        f"{pipeline['pipelineId']} ({pipeline['name']})" for pipeline in runnable[:5]
+    )
+    r.offers.append(Offer(
+        text=(
+            "  • SAVED PIPELINES IN THIS WORKSPACE: " + entries
+            + ". If the user asks for unattended refresh, design_pipeline(action='schedule') "
+            "can put one on the existing clock. Name a slug and pass args pairs for "
+            "pipeline_id, interval_sec, output_step and output_key from a measured run. "
+            "Scheduling an unfinished draft is not possible."
+        ),
+        tools=("design_pipeline",),
+        rank=4,
+    ))
+
+
 # ----------------------------------------------------------------------
 # The block
 # ----------------------------------------------------------------------
@@ -1110,6 +1142,7 @@ def build(
     _knowledge(r, project_id)
     _signals(r, project_id)
     _draft(r, project_id)
+    _saved_pipelines(r, project_id)
 
     # THE SCOPING CHECK. Not a review step someone has to remember: an offer is
     # rendered only if every tool it names is callable by the agent receiving it.

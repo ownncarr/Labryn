@@ -53,12 +53,11 @@ export default function ReproductionPage() {
             </div>
             <h1 className="t-xl mt-2 text-[var(--text-primary)]">Reproduction</h1>
             <p className="t-sm mt-1 max-w-[70ch] text-[var(--text-secondary)]">
-              Each figure the paper states, the paper&rsquo;s own method for producing it,
-              and what happened when that method was run here. The tolerance was registered
-              before the run, and the harness issued every verdict — a number that matches
-              while the method was never stated is reported as{' '}
-              <span className="text-[var(--caution)]">underspecified</span>, not as
-              reproduced.
+              Compare the paper&rsquo;s stated figures with values measured in this workspace.
+              The harness applies registered tolerances; a figure match does not prove that
+              the recorded computation used the paper&rsquo;s method, population, or split.
+              A claim without an implementable stated method is{' '}
+              <span className="text-[var(--caution)]">underspecified</span>.
             </p>
           </div>
           <div className="max-w-[36ch] text-right">

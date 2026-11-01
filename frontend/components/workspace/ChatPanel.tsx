@@ -17,18 +17,21 @@ import {
 
 import { ClarifyChoice } from '@/components/workspace/ClarifyChoice';
 import { RunCard } from '@/components/workspace/RunReport';
+import { RunOutputs } from '@/components/workspace/RunOutputs';
 import { Markdown } from '@/components/workspace/Markdown';
 import { BarChart } from '@/components/workspace/BarChart';
 import { ResultTable } from '@/components/workspace/ResultTable';
 import { useLabryn } from '@/lib/store';
 import { isNotSupported, trustLine } from '@/lib/verdict';
-import { splitFigures } from '@/lib/api';
+import { fetchWorkspaceFilesAPI, splitFigures } from '@/lib/api';
 import type {
   Artefact,
+  ChatMessage,
   ResourceRef,
   ResourceRow,
   SourceCandidate,
   Understanding,
+  WorkspaceFile,
 } from '@/lib/api';
 import type { InvestigationStep } from '@/types/labryn';
 
@@ -78,6 +81,30 @@ const Body: React.FC<{ text: string; items: Artefact[]; className?: string }> = 
 
 const legacyWorkspaceArtefacts = (items: Artefact[]) =>
   items.filter((item) => !('sourceStepId' in item) || !item.sourceStepId);
+
+type OutputGroup = { runId: string; files: WorkspaceFile[] };
+
+function placeRunOutputs(rows: ChatMessage[], files: WorkspaceFile[]): Record<string, OutputGroup[]> {
+  const byRun = new Map<string, WorkspaceFile[]>();
+  for (const file of files) {
+    if (!file.run || !file.written) continue;
+    const group = byRun.get(file.run) ?? [];
+    group.push(file);
+    byRun.set(file.run, group);
+  }
+  const placed: Record<string, OutputGroup[]> = {};
+  for (const [runId, group] of byRun) {
+    const finished = group[0].written ?? '';
+    const earlier = rows.filter((row) => row.createdAt <= finished);
+    const requestIndex = rows.findIndex((row) => row.id === group[0].requestMessageId);
+    const response = requestIndex >= 0 ? rows[requestIndex + 1] : null;
+    const anchor = requestIndex >= 0
+      ? (response?.role === 'agent' ? response.id : rows[requestIndex].id)
+      : earlier.at(-1)?.id;
+    if (anchor) (placed[anchor] ??= []).push({ runId, files: group });
+  }
+  return placed;
+}
 
 /**
  * May this turn be offered as a re-runnable pipeline?
@@ -186,6 +213,21 @@ export const ChatPanel: React.FC = () => {
    *  nothing to distinguish it from an ordinary word in a regex. */
   const [refs, setRefs] = useState<ResourceRef[]>([]);
   const projectId = activeProject?.id;
+  const running = activeProject?.status === 'analyzing';
+  const [outputState, setOutputState] = useState<{ projectId: string; files: WorkspaceFile[] } | null>(null);
+
+  useEffect(() => {
+    if (!projectId) return;
+    let cancelled = false;
+    fetchWorkspaceFilesAPI(projectId)
+      .then((folders) => {
+        if (cancelled) return;
+        const files = folders.find((folder) => folder.folder === 'generated outputs')?.files ?? [];
+        setOutputState({ projectId, files });
+      })
+      .catch(() => { if (!cancelled) setOutputState({ projectId, files: [] }); });
+    return () => { cancelled = true; };
+  }, [projectId, running, runState?.steps.length, messages.length]);
 
   /** The trailing `/word` the user is typing, or null. */
   const slash = /(?:^|\s)\/([a-z]*)$/i.exec(input);
@@ -245,7 +287,6 @@ export const ChatPanel: React.FC = () => {
   const scrollRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
-  const running = activeProject?.status === 'analyzing';
   const datasetName = activeProject?.dataset?.fileName ?? '';
   const hasDataset = !!activeProject?.dataset;
   // Openers written from what this workspace actually has, so they are never a
@@ -320,6 +361,10 @@ export const ChatPanel: React.FC = () => {
           }
     ),
   ];
+  const placedOutputs = placeRunOutputs(
+    messages,
+    outputState && outputState.projectId === projectId ? outputState.files : [],
+  );
   // NOTHING from the run belongs in the transcript. Every hypothesis, profile
   // and test result used to be replayed here as well as in the activity panel,
   // so a single "analyze this file" buried the conversation under twenty-five
@@ -371,7 +416,7 @@ export const ChatPanel: React.FC = () => {
     .filter(Boolean)
     .join(' · ');
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="flex h-full min-h-0 min-w-0 flex-col overflow-x-hidden">
       <div className="pane-header flex shrink-0 items-center gap-3">
         <span className="t-md min-w-0 max-w-[38ch] truncate font-medium text-[var(--text-primary)]">
           {activeProject?.name || 'Investigation'}
@@ -382,7 +427,9 @@ export const ChatPanel: React.FC = () => {
           </span>
         )}
         {running && steps.length > 0 && (
-          <span className="tag tag-projected shrink-0">step {steps.length} running</span>
+          <span className="tag tag-projected shrink-0">
+            {steps.length} step{steps.length === 1 ? '' : 's'} recorded
+          </span>
         )}
         {/* Right-aligned, mono, quiet: what the sandbox may touch and what
             bounds it. Facts about this workspace, not a permission grant — the
@@ -390,7 +437,13 @@ export const ChatPanel: React.FC = () => {
         <span className="t-mono ml-auto hidden min-w-0 flex-1 truncate text-right text-[var(--text-faint)] xl:block">
           {capability}
         </span>
-        {locked && streamStatus.state !== 'reconnecting' && (
+        {locked && streamStatus.state === 'idle' && (
+          <span className="flex items-center gap-1 t-xs text-[var(--text-muted)]">
+            <Loader2 className="h-3 w-3 animate-spin" />
+            waiting for the harness
+          </span>
+        )}
+        {locked && streamStatus.state === 'live' && (
           <span
             className="flex items-center gap-1 t-xs text-[var(--text-muted)]"
             title="Connected. The count is seconds since the harness last sent anything — it goes quiet while it checks and writes the answer."
@@ -425,7 +478,7 @@ export const ChatPanel: React.FC = () => {
           and made it worse: it shortened every line, so the reply wrapped sooner
           and the exchange looked MORE broken up, not less. The pane is the
           measure, and each side simply runs further before it wraps. */}
-      <div ref={scrollRef} className="min-h-0 flex-1 space-y-4 overflow-y-auto px-3 py-3">
+      <div ref={scrollRef} className="min-h-0 min-w-0 flex-1 space-y-4 overflow-y-auto overflow-x-hidden px-3 py-3">
         {/* An empty transcript was one centred sentence over ~750px of unpainted
             ground. The space is used to say what actually happens next and to
             offer three openers that fill the composer — and it is mutually
@@ -493,8 +546,9 @@ export const ChatPanel: React.FC = () => {
           </div>
         )}
 
-        {transcript.map((entry, i) =>
-          entry.kind === 'user' ? (
+        {transcript.map((entry, i) => (
+          <React.Fragment key={entry.id}>
+          {entry.kind === 'user' ? (
             // THE SIDE IS WHO SAID IT. This was a left-aligned heading with an
             // avatar beside it, set as "the heading of the passage it opens" —
             // defensible as editorial, and unreadable as a conversation: the
@@ -506,13 +560,13 @@ export const ChatPanel: React.FC = () => {
             // against the right edge — the design system had this and nothing
             // was wired to it. Alignment carries the identity, so the avatar
             // is gone rather than kept as decoration next to it.
-            <div key={entry.id} className="flex justify-end pt-2">
+            <div className="flex justify-end pt-2">
               {/* WIDE. The question used to wrap after ~42 characters while the
                   reply beneath it ran the whole pane, so a one-line ask became
                   a three-line stack floating off to the right. At 80% it keeps
                   the right-hand shape that says who is speaking and runs much
                   further left before wrapping. */}
-              <div className="bubble-user max-w-[92%] px-3 py-2">
+              <div className="bubble-user min-w-0 max-w-[92%] px-3 py-2 [overflow-wrap:anywhere]">
                 {/* `pre-wrap`: a pasted question keeps the shape it was
                     written in. Collapsing it silently re-authors the user. */}
                 {/* SAME SIZE AS THE REPLY. This was `t-base` (13px) against a
@@ -528,7 +582,6 @@ export const ChatPanel: React.FC = () => {
             </div>
           ) : (
             <AgentMessage
-              key={entry.id}
               step={entry.step}
               // Figures belong to the reply that delivered them. A single
               // response-level `artifacts` array made an older graph vanish
@@ -544,8 +597,12 @@ export const ChatPanel: React.FC = () => {
               // existed, or a server that has not been restarted into it.
               conclusion={entry.conclusion ?? messageConclusion[entry.id]}
             />
-          )
-        )}
+          )}
+          {!running && projectId && placedOutputs[entry.id]?.map(({ runId, files }) => (
+            <RunOutputs key={runId} projectId={projectId} runId={runId} files={files} />
+          ))}
+          </React.Fragment>
+        ))}
 
         {messagesLoading && <ThinkingRow understanding={thinking} />}
 
@@ -1202,7 +1259,7 @@ const SourceOffer: React.FC<{
                 </span>
                 {(c.why || c.error) && (
                   <span
-                    className="t-sm mt-1 block"
+                    className="t-sm mt-1 block [overflow-wrap:anywhere]"
                     style={{ color: dead ? 'var(--caution)' : 'var(--text-muted)' }}
                   >
                     {c.error || c.why}

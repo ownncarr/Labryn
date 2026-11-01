@@ -596,6 +596,13 @@ def from_steps(steps: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
     for (test, target), group in grouped.items():
         table = _coefficient_table(group, target=target, test=test)
         if table:
+            table_step_id = next((step_id for step_id, one in reversed(per_step)
+                                  if any(_is_coefficient_row(block)
+                                         and str(block.get("test")).strip().lower() == test
+                                         and str(block.get("target")).strip() == target
+                                         for block in one)), None)
+            if table_step_id:
+                table["sourceStepId"] = table_step_id
             artifacts.append(table)
 
     chart, chart_step_id = _newest_figure(
@@ -623,5 +630,34 @@ def from_steps(steps: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
 
     other = _association_table(leftovers)
     if other:
+        table_step_id = next((step_id for step_id, one in reversed(per_step)
+                              if any(block in leftovers for block in one)), None)
+        if table_step_id:
+            other["sourceStepId"] = table_step_id
         artifacts.append(other)
     return artifacts
+
+
+def for_transcript(steps: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Return chart turns separately so each persisted reply keeps its figure."""
+    recorded = list(steps or [])
+    current = from_steps(recorded)
+    charts: list[dict[str, Any]] = []
+    chart_steps: set[str] = set()
+    for step in recorded:
+        if not isinstance(step, dict):
+            continue
+        action = step.get("agentAction")
+        if not isinstance(action, dict) or action.get("tool") != "chart_dataset":
+            continue
+        step_id = step.get("id")
+        if not isinstance(step_id, str) or not step_id:
+            continue
+        for item in from_steps([step]):
+            if item.get("kind") == "chart":
+                item["sourceStepId"] = step_id
+                charts.append(item)
+                chart_steps.add(step_id)
+    return [item for item in current
+            if not (item.get("kind") == "chart"
+                    and item.get("sourceStepId") in chart_steps)] + charts

@@ -217,6 +217,28 @@ def test_the_narrowed_turn_offers_the_tool_that_actually_grounds(temp_workspace,
     assert "profile_dataset" in spy.gates[_GROUND_BY]
 
 
+def test_a_local_document_can_still_be_read_after_the_grounding_deadline(
+    temp_workspace, monkeypatch
+):
+    from app.engines import workspace_tools as wt
+
+    project = "proj-ground-paper"
+    path = _csv(project)
+    (wt.project_root(project) / "paper.md").write_text(
+        "The method compares a measured baseline with a fitted model.", encoding="utf-8"
+    )
+    spy, result = _run(
+        monkeypatch,
+        project,
+        [_read(path, offset) for offset in (0, 1, 2)]
+        + [{"thought": "read the attached method", "tool": "read_document", "path": "paper.md"}],
+        dataset=path,
+        default=_PROFILE,
+    )
+    assert "read_document" in spy.gates[_GROUND_BY]
+    assert any(step.tool == "read_document" and step.ok for step in result.steps)
+
+
 def test_the_refusal_says_what_may_run_instead(temp_workspace, monkeypatch):
     """A refusal the model cannot act on is a wasted turn twice over."""
     project = "proj-ground-note"
@@ -384,7 +406,7 @@ def test_a_failed_grounding_call_buys_the_repair_turns_it_would_normally_get(
     assert tried and not tried[0].ok, (
         f"the fixture did not produce a FAILED grounding call: {_tools_run(result)}"
     )
-    assert not spy.loop.ledger.has_grounding, "the fixture grounded; nothing was tested"
+    assert not spy.loop.ledger.has_non_inventory_grounding, "the fixture measured data; nothing was tested"
     assert result.stopped_reason != "ungrounded", (
         "a run that reached for a grounding tool and got an error back was killed "
         "for it; that is DABstep 1273"

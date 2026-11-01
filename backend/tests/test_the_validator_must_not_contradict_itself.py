@@ -33,6 +33,7 @@ from app.engines.agent_loop import (
     ACTION_SCHEMA, compressed_action_schema, reachable_tools,
 )
 from app.engines.data_engine import transform_dataset
+from app.engines.adjudicate import EffectMeasure
 from app.engines.llm.schema import unwrap_single_key, validate
 
 
@@ -77,6 +78,15 @@ def test_the_wire_form_of_a_nullable_enum_permits_null(action_schema, field):
             spec = branch["properties"][field]
             assert "null" in spec["type"], spec
             assert None in spec["enum"], spec
+            return
+    pytest.fail("no record_hypothesis branch to check")
+
+
+def test_hypothesis_measure_schema_matches_adjudicator(action_schema):
+    for branch in action_schema["anyOf"]:
+        if branch["properties"]["tool"]["enum"] == ["record_hypothesis"]:
+            offered = set(branch["properties"]["effect_measure"]["enum"]) - {None}
+            assert offered == {measure.value for measure in EffectMeasure}
             return
     pytest.fail("no record_hypothesis branch to check")
 

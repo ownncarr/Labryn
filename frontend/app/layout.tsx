@@ -39,7 +39,7 @@ export default function RootLayout({
       >
         <Providers>
           <TopBar />
-          <div className="flex-1 min-h-0 overflow-y-auto">
+          <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden">
             {children}
           </div>
         </Providers>

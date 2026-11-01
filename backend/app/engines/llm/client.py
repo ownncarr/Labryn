@@ -62,6 +62,7 @@ from app.engines.llm.schema import (
     extract_json,
     last_resort_fill,
     null_stripped,
+    restore_unique_discriminator,
     to_wire_schema,
     unwrap_single_key,
     validate,
@@ -2024,6 +2025,10 @@ def _parse_structured(
     if data is None:
         return None, ["response contained no parseable JSON"], False
     data = null_stripped(unwrap_single_key(data, full_schema))
+    repaired = restore_unique_discriminator(data, full_schema)
+    if repaired is not data:
+        data = repaired
+        native = False
     return data, validate(data, full_schema), native
 
 

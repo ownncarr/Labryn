@@ -43,6 +43,7 @@ from app.engines.data_engine import DataEngine, OP_NAMES, _WIRE_FORM
 from app.engines.investigation import InvestigationEngine
 from app.engines.llm_factory import describe_active_model
 from app.engines.sandbox import ExecutionSandbox
+from app.engines.table_io import read_csv
 
 logger = logging.getLogger("labrynn.capabilities")
 
@@ -1308,7 +1309,7 @@ def _inspect_rows(
         elif suffix in (".json", ".jsonl"):
             df = pd.read_json(path, lines=(suffix == ".jsonl"))
         else:
-            df = pd.read_csv(path, sep="\t" if suffix == ".tsv" else ",")
+            df = read_csv(path)
     except Exception as exc:
         # SAME SECOND ATTEMPT AS `profile_dataset`, and for the same measured
         # reason: this is the other tool the run reached for, and it returned
@@ -1322,7 +1323,7 @@ def _inspect_rows(
             return {**out, "status": "file_unreadable",
                     "detail": f"{type(exc).__name__}: {exc}", "rows": []}
         try:
-            df = pd.read_csv(path, sep="\t" if path.suffix.lower() == ".tsv" else ",")
+            df = read_csv(path)
         except Exception as again:
             return {**out, "status": "file_unreadable",
                     "detail": f"{type(again).__name__}: {again}", "rows": []}
@@ -1474,7 +1475,7 @@ def _column_names(path: Path) -> list[str]:
         return [str(c) for c in pd.read_json(path, lines=True, nrows=1).columns]
     if ext == ".json":
         return [str(c) for c in pd.read_json(path).columns]
-    return [str(c) for c in pd.read_csv(path, nrows=0).columns]
+    return [str(c) for c in read_csv(path, nrows=0).columns]
 
 
 def _parse_result_block(stdout: str) -> Optional[dict[str, Any]]:
@@ -1947,13 +1948,17 @@ def _train_in_family(fam: _Family, **kwargs: Any) -> dict[str, Any]:
 def _train_model(
     dataset_path: str,
     target: Optional[str] = None,
+    paper_method_path: Optional[str] = None,
     project_id: Optional[str] = None,
     run_id: Optional[str] = None,
     max_ram_mb: int = 1024,
     max_time_min: int = 5,
     family: Optional[str] = None,
+    task: str = "auto",
+    persist_model: bool = True,
+    exclude_columns: Optional[list[str]] = None,
 ) -> dict[str, Any]:
-    """Fit a model from the catalogue this file qualifies for, and PERSIST it.
+    """Fit a model from the catalogue; persist only when requested.
 
     ONE door for every family (see `_CATALOGUE` above for why it is one and not
     six), so the consent gate in `agent_loop._execute` covers a transformer
@@ -1966,7 +1971,36 @@ def _train_model(
     models were not merely absent, they were declined, and why.
     """
     from app.engines import dataset_nature
-    from app.engines.model_engine import ModelEngine
+    from app.engines import method_audit
+    from app.engines.model_engine import ModelEngine, observed_method
+
+    method_spec = None
+    method_document = None
+    method_constraints: dict[str, int] = {}
+    if paper_method_path:
+        from app.engines import workspace_tools as _wt
+
+        try:
+            spec_path = (
+                _wt.resolve_in_project(project_id, paper_method_path)
+                if project_id else Path(paper_method_path).resolve()
+            )
+            method_spec = method_audit.load_spec(spec_path)
+            method_document = (
+                _wt.resolve_in_project(project_id, method_spec["document"])
+                if project_id else (spec_path.parent / method_spec["document"]).resolve()
+            )
+            if not method_document.is_file():
+                raise ValueError(f"paper document does not exist: {method_spec['document']}")
+            if not method_audit.source_matches(method_spec, method_document):
+                raise ValueError("paper document bytes differ from documentSha256")
+            method_constraints = method_audit.execution_constraints(method_spec, method_document)
+        except (OSError, ValueError, json.JSONDecodeError, _wt.WorkspacePathError) as error:
+            raise InvalidArguments(
+                f"paper method could not be checked: {error}",
+                capability_id="model_train",
+                remediation="Provide a JSON method specification with workspace-relative document and quoted requirements.",
+            ) from None
 
     path = Path(dataset_path)
     if not path.exists():
@@ -1975,6 +2009,23 @@ def _train_model(
             remediation="Upload or build the dataset before training on it.",
         )
     profile = DataEngine.profile_file(path).model_dump()
+    if exclude_columns is not None:
+        if not isinstance(exclude_columns, list) or any(
+            not isinstance(column, str) for column in exclude_columns
+        ):
+            raise InvalidArguments(
+                "exclude_columns must be a list of column names",
+                capability_id="model_train",
+                remediation="Pass a list of exact column names from the dataset profile.",
+            )
+        columns = {column["name"] for column in profile.get("columns", [])}
+        unknown = set(exclude_columns) - columns
+        if unknown:
+            raise InvalidArguments(
+                f"excluded feature column(s) do not exist: {', '.join(sorted(unknown))}",
+                capability_id="model_train",
+                remediation="Use exact names from the dataset profile.",
+            )
     if target:
         columns = [c["name"] for c in profile.get("columns", [])]
         if target not in columns:
@@ -1998,11 +2049,34 @@ def _train_model(
     )
     chosen = _choose_family(family, catalogue)
 
+    if exclude_columns and chosen != _SUPERVISED:
+        raise InvalidArguments(
+            "exclude_columns is supported for supervised training only; this family "
+            "cannot promise the declared columns will stay out of its fit.",
+            capability_id="model_train",
+            remediation="Choose the supervised family or prepare a dataset without those columns.",
+        )
+
+    if not persist_model and chosen != _SUPERVISED:
+        raise InvalidArguments(
+            "Evaluation without saving is available for supervised models only; "
+            "this model family would leave a fitted artifact behind.",
+            capability_id="model_train",
+            remediation="Ask to keep the model, or evaluate a supervised target.",
+        )
+
     artifact_dir = (
-        _project_models_dir(project_id) if project_id
-        else settings.WORKSPACE_ROOT / "models"
+        (_project_models_dir(project_id) if project_id
+         else settings.WORKSPACE_ROOT / "models")
+        if persist_model else None
     )
     if chosen != _SUPERVISED:
+        if method_spec is not None:
+            raise InvalidArguments(
+                "paper method audit currently compares supervised tabular fits only",
+                capability_id="model_train",
+                remediation="Choose supervised training, or report this paper method as unverified.",
+            )
         fam = next(f for f in _CATALOGUE if f.id == chosen)
         result = _train_in_family(
             fam,
@@ -2035,7 +2109,8 @@ def _train_model(
 
     result = ModelEngine.train_and_persist(
         profile,
-        {"maxRamMb": max_ram_mb, "maxTimeMin": max_time_min},
+        {"maxRamMb": max_ram_mb, "maxTimeMin": max_time_min, "task": task,
+         "excludeColumns": exclude_columns or [], **method_constraints},
         artifact_dir=artifact_dir,
         run_id=run_id,
     )
@@ -2047,6 +2122,10 @@ def _train_model(
             remediation="Fix the target/data problem named above, then train again.",
         )
     report = result["report"]
+    paper_method_audit = (
+        method_audit.audit(method_spec, method_document, observed_method(report))
+        if method_spec is not None else None
+    )
     # Record the champion against its baseline in the PROGRAM ledger. This is
     # the one place both the agent loop and the API reach training, so a
     # champion recorded here cannot be recorded twice or missed once.
@@ -2082,9 +2161,11 @@ def _train_model(
         logger.warning("program ledger write failed for the champion", exc_info=True)
     return {
         "family": chosen,
+        "selected": report.get("selected"),
+        "paperMethodAudit": paper_method_audit,
+        "observedMethod": observed_method(report),
         "catalogue": catalogue,
         "models": result["models"],
-        "selected": report.get("selected"),
         "selectionReason": report.get("selection_reason"),
         "baseline": report.get("baseline"),
         # The out-of-sample verdict, not just its side effects. A cross-validated
@@ -2105,6 +2186,7 @@ def _train_model(
         "leakageFindings": report.get("leakage_findings"),
         "artifact": result.get("artifact"),
         "artifactNote": result.get("artifactNote"),
+        "persisted": bool(persist_model and result.get("artifact")),
     }
 
 
@@ -2431,8 +2513,9 @@ def _external_api_fetch(
             (f"The response was an archive; {target_path.name} is the data member taken out "
              "of it, and the provenance below describes the archive that was fetched. "
              if unpacked else "")
-            + "Stored, not parsed: nothing here has read these bytes as data. Profile the file "
-            "before citing any figure from it. The licence is whatever the platform declared "
+            + "Stored, not parsed: read a document with read_document(path), or profile a "
+            "dataset with profile_dataset(path), before citing anything from it. "
+            "The licence is whatever the platform declared "
             "— empty means the publisher stated none, which is UNKNOWN, not permissive."
         ),
     }
@@ -2817,6 +2900,17 @@ def _reproduction_check(
             capability_id="reproduction_check",
             remediation="Store the claims on the step; they do not change between runs.",
         )
+    source_statuses = _reproduce.attest_claim_sources(project_id, parsed)
+    invalid_sources = {
+        claim_id: status for claim_id, status in source_statuses.items()
+        if status.startswith("invalid:")
+    }
+    if invalid_sources:
+        raise ExecutionFailed(
+            f"paper source cannot support these registered claims: {invalid_sources}",
+            capability_id="reproduction_check",
+            remediation="Restore the original paper or register claims against the new source before replay.",
+        )
     try:
         resolved = str(_wt.resolve_in_project(project_id, values_path))
     except _wt.WorkspacePathError as e:
@@ -2852,14 +2946,21 @@ def _reproduction_check(
     _reproduce.save(project_id, protocol)
     checks = _reproduce.consistency_checks(protocol)
     return {
-        "reproduced": sum(
+        "figureMatches": sum(
             1 for a in protocol.attempts.values()
-            if a.verdict is _reproduce.Verdict.REPRODUCED),
-        "notReproduced": sum(
+            if a.verdict is _reproduce.Verdict.FIGURE_MATCH),
+        "figureMismatches": sum(
             1 for a in protocol.attempts.values()
-            if a.verdict is _reproduce.Verdict.NOT_REPRODUCED),
+            if a.verdict is _reproduce.Verdict.FIGURE_MISMATCH),
+        "methodVerified": False,
+        "derivationVerified": False,
+        "sourceAttestation": source_statuses,
         "verdicts": {k: v.verdict.value for k, v in protocol.attempts.items()},
-        "report": _reproduce.report(protocol),
+        "report": _reproduce.report(protocol) + (
+            "\nPipeline replay read fresh values, but did not test each figure's "
+            "dependence on the input dataset. Treat these as numeric comparisons, "
+            "not source-derived reproductions."
+        ),
         "checks": _reproduce.checks_report(checks),
         "path": _reproduce.PROTOCOL_FILE,
     }
@@ -2924,7 +3025,7 @@ def _hypothesis_test(
 
     controls = [str(c).strip() for c in (controls or []) if str(c).strip()]
     stratify_by = (stratify_by or "").strip() or None
-    frame = pd.read_csv(dataset_path)
+    frame = read_csv(dataset_path)
     wanted = [feature, target, *controls] + ([stratify_by] if stratify_by else [])
     absent = [c for c in wanted if c not in frame.columns]
     if absent:
@@ -3010,7 +3111,7 @@ def _leakage_screen(dataset_path: str, target: str = "") -> dict[str, Any]:
         return dict(nature.leakage)
     return screen_leakage(
         _profile_dataset(dataset_path),
-        frame=pd.read_csv(dataset_path),
+        frame=read_csv(dataset_path),
         target=target or None,
     )
 
@@ -3037,7 +3138,7 @@ def _precedence_test(
     controls = [str(c).strip() for c in (controls or []) if str(c).strip()]
     order_by = (order_by or "").strip() or None
     max_lag = max(1, int(max_lag))
-    frame = pd.read_csv(dataset_path)
+    frame = read_csv(dataset_path)
     wanted = [feature, target, *controls] + ([order_by] if order_by else [])
     absent = [c for c in wanted if c not in frame.columns]
     if absent:
@@ -3526,14 +3627,18 @@ def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
         failures=(ErrorClass.RETRYABLE_MODIFIED, ErrorClass.CAPABILITY_UNAVAILABLE),
         replay=Replay(
             tool='train_model',
-            arg_map={'path': 'dataset_path', 'target': 'target'},
+            arg_map={'path': 'dataset_path', 'target': 'target',
+                     'exclude_columns': 'exclude_columns',
+                     'paper_method_path': 'paper_method_path'},
             replayable=True,
             reason='',
         ),
         examples=({'dataset_path': 'data/readings.csv', 'target': 'yield_kg'},),
         use_when=(
             'The deliverable is a predictor, or a cross-validated score is the quantity '
-            'being reported.'
+            'being reported. A source-quoted paper method specification can also be compared '
+            'with the supervised fit on its reported fields; that does not reproduce the '
+            'paper\'s complete method.'
         ),
         avoid_when=(
             'Never to explain a relationship — a fitted score is not a test; '
@@ -3564,6 +3669,9 @@ def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
             "run_id": "Run this training belongs to; prefixes the model ids.",
             "max_ram_mb": "RAM ceiling for the fits.",
             "max_time_min": "Wall-clock budget in minutes.",
+            "persist_model": "Save the fitted champion when true; otherwise report only the evaluation.",
+            "exclude_columns": "Exact feature columns declared by the source schema as identifiers or leakage; never fit on these columns.",
+            "paper_method_path": "Optional source-quoted method JSON. Verified fold counts direct evaluation; other fields audit the observed fit, not complete method equivalence.",
             # The enum is READ OFF `_CATALOGUE`, never retyped: the values a
             # caller may pass and the families the dispatch knows how to run
             # are one fact, and the drift between two copies of it is the
@@ -3576,6 +3684,13 @@ def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
                 "target. A family the data does not suit is REFUSED with the measured "
                 "reason and the families that would work.",
                 {"enum": list(FAMILY_IDS)},
+            ),
+            "task": (
+                "Prediction task: auto infers from target values; regression treats a numeric "
+                "target as a quantity even when it has few distinct values, such as an "
+                "ordinal score. The tournament still selects by cross-validated R2; "
+                "a paper's MAE or RMSE must be measured separately.",
+                {"enum": ["auto", "regression"]},
             ),
         }),
         output_type="TournamentResult",
@@ -3824,8 +3939,9 @@ def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
             "Takes the paper's claims — each figure it states, the paper's own method "
             "for that figure, and the tolerance its precision allows — and the path of "
             "a file this run's analysis wrote mapping claim id to measured value. "
-            "Decides each verdict itself: reproduced, not reproduced, underspecified "
-            "when the paper states no implementable method, or not attempted. The "
+            "Decides numeric figure matches and mismatches against a registered "
+            "tolerance, plus underspecified or not attempted. It does not certify "
+            "that the computation used the paper's method. The "
             "claims travel with the step because they are properties of the paper; the "
             "values are READ because they are properties of this run, and storing them "
             "would adjudicate a previous run's numbers and call it a reproduction."
@@ -3852,6 +3968,10 @@ def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
                         "tolerance": {"type": "number"},
                         "unit": {"type": "string"},
                         "source": {"type": "string"},
+                        "sourceDocument": {"type": "string"},
+                        "sourceSha256": {"type": "string"},
+                        "figureQuote": {"type": "string"},
+                        "methodQuote": {"type": "string"},
                         "beats": {"type": "string"},
                         "parts": {"type": "array", "items": {"type": "string"}},
                     },

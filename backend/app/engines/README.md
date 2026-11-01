@@ -459,6 +459,7 @@ Everything described above is built and running unless it appears here.
 | `memory.py` | 370 | What the user asserted about their own thinking, stored per workspace and rendered outside the eviction path. |
 | `program.py` | 1,008 | The append-only research journal: every verdict this workspace has reached, in order. Status derived on read. |
 | `run_ledger.py` | 343 | What is to be run / has been run / was tested — a VIEW over plan, steps and hypotheses, never a fifth table. |
+| `delivery_tasks.py` | — | Captures requests before interpretation, links follow-ups to validated open IDs, and derives delivery from persisted evidence rather than agent prose. Unsupported proof stays open. |
 | `identity.py` | 152 | What Labrynn is, defined once, with every claim naming its implementation. Read this first. |
 | `clarify.py` | 272 | The contract for asking the user one answerable question. Not yet wired — see §5. |
 | `style.py` | 158 | Measures how a person writes (length, capitalisation, punctuation) and reports percentages, not canned sentences. No word lists. |

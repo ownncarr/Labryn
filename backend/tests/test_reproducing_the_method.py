@@ -56,13 +56,14 @@ def _claim(**kw):
 # ---------------------------------------------------------------------------
 def test_within_the_registered_tolerance_reproduces():
     got = adjudicate(_claim(claimed=88.64, tolerance=0.005), 88.638)
-    assert got.verdict is Verdict.REPRODUCED
+    assert got.verdict is Verdict.FIGURE_MATCH
+    assert got.to_dict()["verdict"] == "figure_match"
     assert "88.64" in got.detail
 
 
 def test_outside_it_does_not_and_the_delta_is_reported():
     got = adjudicate(_claim(claimed=330, tolerance=0), 324)
-    assert got.verdict is Verdict.NOT_REPRODUCED
+    assert got.verdict is Verdict.FIGURE_MISMATCH
     # The measured disagreement, not a shrug.
     assert "off by 6" in got.detail
     assert "330" in got.detail and "324" in got.detail
@@ -72,7 +73,7 @@ def test_the_tolerance_boundary_is_inclusive():
     """A tolerance of 0.005 on a three-decimal figure STATES that 0.005 of
     disagreement is acceptable, so exactly 0.005 is acceptable."""
     assert adjudicate(_claim(claimed=1.0, tolerance=0.005), 1.005).verdict \
-        is Verdict.REPRODUCED
+        is Verdict.FIGURE_MATCH
 
 
 # ---------------------------------------------------------------------------
@@ -224,14 +225,14 @@ def test_evaluating_published_weights_is_not_reproducing_the_method():
     got = from_artifact(_claim(claimed=76.3, tolerance=0.05), 76.32,
                         "timm/resnet50.a1_in1k")
     assert got.verdict is Verdict.ARTIFACT_CONFIRMED
-    assert got.verdict is not Verdict.REPRODUCED
+    assert got.verdict is not Verdict.FIGURE_MATCH
     assert "TRAINING was not re-run" in got.detail
     assert "timm/resnet50" in got.detail
 
 
 def test_the_authors_own_weights_disagreeing_is_a_stronger_finding():
     got = from_artifact(_claim(claimed=76.3, tolerance=0.05), 71.0, "their weights")
-    assert got.verdict is Verdict.NOT_REPRODUCED
+    assert got.verdict is Verdict.FIGURE_MISMATCH
     assert "stronger disagreement" in got.detail
 
 
@@ -469,9 +470,27 @@ def test_the_report_leads_with_what_did_not_reproduce():
     ])
     p.adjudicate_all({"good": 1.0, "bad": 99.0})
     text = report(p)
-    assert text.index("NOT_REPRODUCED") < text.index("[REPRODUCED]")
+    assert text.index("FIGURE_MISMATCH") < text.index("[FIGURE_MATCH]")
     # And it says who decided.
     assert "computed by the harness" in text
+
+
+def test_old_numeric_verdicts_load_without_claiming_method_equivalence():
+    legacy = {
+        "claims": [_claim(id="match", claimed=1.0).to_dict(),
+                   _claim(id="mismatch", claimed=1.0).to_dict()],
+        "attempts": {
+            "match": {"claimId": "match", "verdict": "reproduced", "computed": 1.0,
+                      "detail": "the paper's method produced 1 against the claimed 1"},
+            "mismatch": {"claimId": "mismatch", "verdict": "not_reproduced", "computed": 2.0},
+        },
+    }
+    restored = Protocol.from_dict(legacy)
+    assert restored.to_dict()["methodVerified"] is False
+    assert restored.attempts["match"].verdict is Verdict.FIGURE_MATCH
+    assert restored.attempts["mismatch"].verdict is Verdict.FIGURE_MISMATCH
+    assert "the paper's method produced" not in restored.attempts["match"].detail
+    assert "method, data population" in report(restored)
 
 
 def test_an_empty_protocol_reports_nothing():
@@ -496,7 +515,7 @@ def test_the_protocol_survives_a_round_trip(temp_workspace):
     x = back.by_id("x")
     assert x.parts == ("y",) and x.beats == "y" and x.registered_at_step == 3
     assert x.method == REAL_METHOD
-    assert back.attempts["x"].verdict is Verdict.REPRODUCED
+    assert back.attempts["x"].verdict is Verdict.FIGURE_MATCH
 
 
 def test_a_missing_protocol_is_empty_not_an_error(temp_workspace):

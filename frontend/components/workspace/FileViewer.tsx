@@ -18,9 +18,10 @@
  */
 
 import React, { useEffect, useState } from 'react';
+import Image from 'next/image';
 import { AlertTriangle, Loader2, Lock } from 'lucide-react';
 
-import { fetchWorkspaceFileAPI, type OpenFile } from '@/lib/api';
+import { BACKEND, fetchWorkspaceFileAPI, type OpenFile } from '@/lib/api';
 import { GraphPreview } from '@/components/workspace/GraphPreview';
 import { DataTable, parseTable } from '@/components/workspace/DataTable';
 
@@ -55,19 +56,29 @@ export const FileViewer: React.FC<{ projectId: string; file: OpenFile }> = ({
 }) => {
   const [text, setText] = useState<string | null>(null);
   const [truncated, setTruncated] = useState(false);
+  const [agentAuthored, setAgentAuthored] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
+    if (/\.(pdf|png)$/i.test(file.name)) return;
     // Keyed by path (below), so a NEW file gets a fresh component rather than
     // this one clearing its own state synchronously — which is a second render
     // before the fetch has said anything, and is what the lint rule is about.
-    fetchWorkspaceFileAPI(projectId, file.path)
+    const reader = /\.docx$/i.test(file.name)
+      ? fetch(`${BACKEND}/api/workspace/${projectId}/document-text?path=${encodeURIComponent(file.path)}`)
+          .then(async (response) => {
+            if (!response.ok) throw new Error(`This document could not be read (HTTP ${response.status}).`);
+            return response.json() as Promise<{ content: string; truncated: boolean; agentAuthored?: boolean }>;
+          })
+      : fetchWorkspaceFileAPI(projectId, file.path);
+    reader
       .then((f) => {
         if (cancelled) return;
         setError(null);
         setText(f.content);
         setTruncated(f.truncated);
+        setAgentAuthored(Boolean(f.agentAuthored));
       })
       .catch((e) => {
         if (!cancelled) setError(e instanceof Error ? e.message : String(e));
@@ -75,7 +86,34 @@ export const FileViewer: React.FC<{ projectId: string; file: OpenFile }> = ({
     return () => {
       cancelled = true;
     };
-  }, [projectId, file.path]);
+  }, [projectId, file.path, file.name]);
+
+  if (/\.pdf$/i.test(file.name)) {
+    return (
+      <div className="min-h-0 flex-1 bg-[var(--surface-1)]">
+        <iframe
+          title={file.name}
+          src={`${BACKEND}/api/workspace/${projectId}/paper?path=${encodeURIComponent(file.path)}`}
+          className="h-full w-full border-0"
+        />
+      </div>
+    );
+  }
+
+  if (/\.png$/i.test(file.name)) {
+    return (
+      <div className="relative min-h-0 flex-1 bg-[var(--surface-1)]">
+        <Image
+          unoptimized
+          fill
+          sizes="100vw"
+          src={`${BACKEND}/api/workspace/${projectId}/plot?path=${encodeURIComponent(file.path)}`}
+          alt={file.name}
+          className="object-contain p-4"
+        />
+      </div>
+    );
+  }
 
   if (error) {
     // The server's own sentence. It explains a decision, so it is shown as one
@@ -108,10 +146,29 @@ export const FileViewer: React.FC<{ projectId: string; file: OpenFile }> = ({
   }
 
   const kind = graphKind(file.name);
+  const authorshipNotice = agentAuthored ? (
+    <p className="t-xs shrink-0 border-b border-[var(--line-faint)] px-3 py-2 text-[var(--text-secondary)]">
+      Agent-authored file. Its contents are not independently verified by being saved here.
+    </p>
+  ) : null;
   if (kind) {
     return (
-      <div className="min-h-0 flex-1 overflow-auto p-3">
+      <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden p-3">
+        {authorshipNotice}
         <GraphPreview kind={kind} content={text} />
+        <details className="mt-3 rounded-[var(--radius)] border border-[var(--line-faint)]">
+          <summary className="t-xs cursor-pointer px-3 py-2 text-[var(--text-secondary)]">
+            Read the recorded contents
+          </summary>
+          <pre className="t-xs max-h-[40rem] overflow-y-auto overflow-x-hidden whitespace-pre-wrap [overflow-wrap:anywhere] border-t border-[var(--line-faint)] p-3 font-mono text-[var(--text-secondary)]">
+            {present(text)}
+          </pre>
+          {truncated && (
+            <p className="t-2xs border-t border-[var(--line-faint)] px-3 py-2 text-[var(--text-faint)]">
+              This is the beginning of the file; the viewer did not read all of it.
+            </p>
+          )}
+        </details>
       </div>
     );
   }
@@ -123,6 +180,7 @@ export const FileViewer: React.FC<{ projectId: string; file: OpenFile }> = ({
   if (table) {
     return (
       <div className="flex min-h-0 flex-1 flex-col">
+        {authorshipNotice}
         <DataTable data={table} name={file.name} />
         {truncated && (
           <p className="t-2xs shrink-0 border-t border-[var(--line-faint)] px-3 py-2 text-[var(--text-faint)]">
@@ -135,8 +193,9 @@ export const FileViewer: React.FC<{ projectId: string; file: OpenFile }> = ({
   }
 
   return (
-    <div className="min-h-0 flex-1 overflow-auto">
-      <pre className="t-xs whitespace-pre-wrap break-words p-3 font-mono text-[var(--text-secondary)]">
+    <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden">
+      {authorshipNotice}
+      <pre className="t-xs whitespace-pre-wrap [overflow-wrap:anywhere] p-3 font-mono text-[var(--text-secondary)]">
         {present(text)}
       </pre>
       {truncated && (

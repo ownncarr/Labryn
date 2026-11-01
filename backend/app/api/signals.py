@@ -343,6 +343,21 @@ def create_signal(project_id: str, body: CreateSignalRequest) -> Any:
         from app.api.pipelines import _resolve_dataset
 
         dataset = _resolve_dataset(project_id, dataset)
+    record = store.get_pipeline(body.pipelineId)
+    if record and record["project_id"] == project_id:
+        for step in record["steps"] or []:
+            bindings = step.get("bindings") or []
+            if any(binding.startswith("INPUT:") for binding in bindings) and not step.get("needs"):
+                raise HTTPException(status_code=409, detail=(
+                    "This pipeline has a node that needs a file selected for each run. The automatic "
+                    "clock cannot select that file. Give the node an upstream source that writes a "
+                    "file, or run the pipeline manually with its named input."
+                ))
+            if "DATASET" in bindings and not dataset and not step.get("needs"):
+                raise HTTPException(status_code=409, detail=(
+                    "This pipeline needs a dataset on every run, but the schedule has none. "
+                    "Choose a datasetPath or connect the node to an upstream source that writes a file."
+                ))
     try:
         return sig.create_signal(
             project_id, slug=body.slug, pipeline_id=body.pipelineId,

@@ -145,19 +145,12 @@ candidates from `localStorage`, because the backend persists them nowhere.
 
 ### `AgentActivity.tsx` and `Mark.tsx`
 
-The agent, and nothing else. The panel renders `Mark` — the Labrynn logo
-(`public/logo.png`, used as a CSS mask, never redrawn) with light moving inside
-it and a ring of instrumentation around it — and no text. The state is chosen
-by `lib/mood.ts` from what the harness reported (transport, a pending
-question, the live step's type, a chat turn, how the last run ended) and from
-nothing else: there is no timer-driven mood. Ten states, each one class on the
-root (`.mark--working`), with hue and motion owned by `globals.css` and a
-distinct resting geometry under `prefers-reduced-motion`. The caption and the
-detail ("Running a step — ran transform_data · 12s since the harness last
-spoke") are on `aria-label` and `title`, not printed.
-
-What ran is not lost by this: the step list is in the Report tab, and the chat
-header carries the live step count and the clock while a run is in flight.
+The panel renders `Mark` with a visible status caption and detail from
+`lib/mood.ts`: transport state, current harness phase, last recorded step, or
+run outcome. It also shows model-evaluation progress when the harness emits it
+and the three most recent recorded steps. A heartbeat updates the last-heard
+clock, not the completed-step count. The full step list is in the run card in
+the conversation; its header carries the live count and clock.
 
 ### `RunReport.tsx` — the run card
 

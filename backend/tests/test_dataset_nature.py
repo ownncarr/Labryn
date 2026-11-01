@@ -17,6 +17,21 @@ import pytest
 from app.engines import dataset_nature as dn
 
 
+def test_sidecar_revision_invalidates_cached_target(tmp_path):
+    source = tmp_path / "measurements.data"
+    source.write_text(
+        "1001,A,1,2,3,4,5,6\n1002,B,2,3,4,5,6,7\n1003,A,3,4,5,6,7,8\n"
+    )
+    sidecar = source.with_suffix(".names")
+    sidecar.write_text("Number of attributes: 8\n1) ID number\n2) Diagnosis\n- predicting field 2\n")
+    first = dn.describe(source)
+    assert first.target == "column_2"
+
+    sidecar.write_text("Number of attributes: 8\n1) ID number\n2) Diagnosis\n- predicting field 3\n")
+    second = dn.describe(source)
+    assert second.target != "column_2"
+
+
 def _write(path, header, rows):
     with open(path, "w", newline="", encoding="utf-8") as fh:
         w = csv.writer(fh)

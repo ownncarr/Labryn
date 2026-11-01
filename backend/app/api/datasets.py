@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import os
 import errno
@@ -171,7 +172,7 @@ async def upload_dataset(
     to_profile = dest_file
     if dest_file.suffix.lower() in extract.SUPPORTED_SUFFIXES:
         # A PDF, scan, DOCX or XLSX. Read it, then profile the TABLE it yielded.
-        doc = extract.read_document(str(dest_file), project_id=proj_id)
+        doc = await asyncio.to_thread(extract.read_document, str(dest_file), project_id=proj_id)
         document_summary = str(doc.get("summary") or "")
         if not doc.get("ok"):
             # The document itself is kept. It is the user's file, we simply
@@ -188,6 +189,11 @@ async def upload_dataset(
             # one-column CSV of paragraphs so that "a dataset exists" would be
             # manufacturing data.
             payload = document_profile(dest_file, document_summary)
+            project = store.get_project(proj_id)
+            current_dataset = Path(str(project.get("datasetPath") or "")) if project else None
+            if current_dataset and current_dataset.is_file():
+                payload["referenceOnly"] = True
+                return payload
             _attach(proj_id, dest_file, payload, document_summary)
             return payload
         to_profile = Path(dataset_path)

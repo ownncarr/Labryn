@@ -34,8 +34,11 @@ import sys
 import time
 
 sys.path.insert(0, os.getcwd())
+sys.path.insert(0, os.path.join(os.getcwd(), "scripts", "benchmarks"))
 sys.path.insert(0, os.path.join(os.getcwd(), "scripts", "benchmarks", "field06"))
 sys.path.insert(0, os.path.join(os.getcwd(), "scripts", "benchmarks", "field08"))
+
+from run_artifact import result_fields
 
 #: The task. A real analyst question with three parts, on the TANYARD domain
 #: p2 already staged -- same vocabulary, so this probe adds no new domain words
@@ -137,11 +140,9 @@ def arm_agent(domain: dict) -> dict:
     total = time.perf_counter() - t0
     answer = str(getattr(result, "answer", "") or "")
     return {
+        **result_fields(result),
         "arm": "agent", "domain": domain["key"], "project": pid,
-        "status": getattr(result, "run_status", None),
-        "stopped": getattr(result, "stopped_reason", None),
         "answerChars": len(answer),
-        "answer": answer,
         "tools": [getattr(s, "tool", "?") for s in (getattr(result, "steps", None) or [])],
         **_summary(marks, total),
     }

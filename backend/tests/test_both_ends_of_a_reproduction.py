@@ -207,7 +207,7 @@ def test_a_claim_with_no_tolerance_gets_the_one_its_precision_allows():
                     method=("stated at length so the claim is implementable "
                             "rather than a label",))
     assert claim.tolerance == pytest.approx(0.005)
-    assert R.adjudicate(claim, 88.638).verdict is R.Verdict.REPRODUCED
+    assert R.adjudicate(claim, 88.638).verdict is R.Verdict.FIGURE_MATCH
 
 
 def test_deriving_the_tolerance_does_not_make_a_real_gap_disappear():
@@ -217,7 +217,7 @@ def test_deriving_the_tolerance_does_not_make_a_real_gap_disappear():
                     method=("counted from the enrolment log after exclusions "
                             "were applied, as the report describes",))
     assert claim.tolerance == 0.5
-    assert R.adjudicate(claim, 324).verdict is R.Verdict.NOT_REPRODUCED
+    assert R.adjudicate(claim, 324).verdict is R.Verdict.FIGURE_MISMATCH
 
 
 def test_a_tolerance_wider_than_the_figure_is_named():

@@ -157,7 +157,7 @@ export async function fetchDatasetLineageAPI(projectId: string): Promise<{ proje
 /**
  * Uploads a raw dataset file to the backend and receives full column profiling.
  */
-export async function uploadDatasetToBackend(file: File, projectId?: string): Promise<DatasetProfile> {
+export async function uploadDatasetToBackend(file: File, projectId?: string): Promise<DatasetProfile & { referenceOnly?: boolean }> {
   const formData = new FormData();
   formData.append('file', file);
   if (projectId) {
@@ -260,6 +260,17 @@ const SSE_MAX_ATTEMPTS = 4;
  */
 const SSE_STABLE_MS = 15000;
 
+export interface TrainingProgress {
+  phase: string;
+  candidate?: string;
+  candidateIndex?: number;
+  candidateCount?: number;
+  folds?: number;
+  iteration?: number | null;
+  iterationTotal?: number | null;
+  status?: string;
+}
+
 export function connectWorkflowSSE(
   projectId: string,
   callbacks: {
@@ -272,12 +283,10 @@ export function connectWorkflowSSE(
      *  as `context_usage_updated` — frames the client used to drop, because the
      *  handler chain never mentioned the event. */
     onContextUsage?: (usage: ContextUsage) => void;
-    /** The harness naming the phase it is in between steps — `run_phase`,
-     *  with `data.phase` one of planning | tool | grounding | gate |
-     *  composing | concluding | report. NOT EMITTED BY THE BACKEND YET; the
-     *  emitter is written out in `ledgers/BUILD_UI.md` §6. Until it lands the
-     *  mark reads the phase off the last step's type instead. */
+    /** The harness naming the phase it is in between steps — `run_phase`.
+     *  The mark falls back to the last step's type if no phase arrived. */
     onPhase?: (phase: string) => void;
+    onTrainingProgress?: (progress: TrainingProgress) => void;
     /** The run ENDED, and how. The outcome is passed because dropping it made
      *  a failed run look like a finished one: this handler set the workspace to
      *  `ready` whatever had happened, so `ungrounded`, `uncertified` and
@@ -351,7 +360,8 @@ export function connectWorkflowSSE(
         // real rows and invented a fake one, silently.
         //
         // So each dispatch below states what the frame must actually CARRY.
-        const obj = (v: unknown) => (v && typeof v === 'object' && !Array.isArray(v) ? v : null);
+        const obj = (v: unknown): Record<string, unknown> | null =>
+          v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : null;
         const drop = (why: string) => console.error(`SSE ${String(eventType)}: ${why}; frame dropped`);
 
         if (eventType === 'step_created' && callbacks.onStep) {
@@ -386,6 +396,22 @@ export function connectWorkflowSSE(
         } else if (eventType === 'run_phase' && callbacks.onPhase) {
           if (typeof data.phase === 'string' && data.phase) callbacks.onPhase(data.phase);
           else drop('no phase');
+        } else if (eventType === 'training_progress' && callbacks.onTrainingProgress) {
+          const progress = obj(data.trainingProgress);
+          if (progress && typeof progress.phase === 'string' && progress.phase) {
+            const text = (value: unknown) => typeof value === 'string' ? value : undefined;
+            const count = (value: unknown) => typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+            callbacks.onTrainingProgress({
+              phase: progress.phase,
+              candidate: text(progress.candidate),
+              candidateIndex: count(progress.candidateIndex),
+              candidateCount: count(progress.candidateCount),
+              folds: count(progress.folds),
+              iteration: count(progress.iteration),
+              iterationTotal: count(progress.iterationTotal),
+              status: text(progress.status),
+            });
+          } else drop('no training phase');
         } else if (eventType === 'research_state_updated' && callbacks.onResearchState) {
           if (obj(data.researchProgramState))
             callbacks.onResearchState(data.researchProgramState as ResearchProgramState);
@@ -1488,54 +1514,11 @@ export async function fetchMessagesAPI(projectId: string): Promise<ChatMessage[]
   return cleanDeep(await res.json());
 }
 
-/** The figures this workspace's measured steps support, so a reload shows what
- *  the last turn showed. The same derivation the chat route returns — one
- *  definition, read twice, rather than the client keeping a parallel copy. */
+/** Measured figures for the transcript, including earlier chart turns. */
 export async function fetchArtifactsAPI(projectId: string): Promise<Artefact[]> {
-  const res = await fetch(`${BACKEND}/api/projects/${projectId}/artifacts`);
+  const res = await fetch(`${BACKEND}/api/projects/${projectId}/artifacts/history`);
   if (!res.ok) throw await failure(res, 'The workspace figures could not be loaded');
   return cleanDeep(await res.json()).artifacts ?? [];
-}
-
-/** What `POST /api/saved-models/{id}/score` returns.
- *
- *  Declared from the route's own result, not guessed. `coverage` is the half
- *  that matters and the half a prediction UI usually drops: the model scored
- *  the rows it could, and a trained feature that arrived all-null or all
- *  unseen-levels is reported rather than quietly imputed. A prediction over
- *  data the model has never seen the shape of is not a prediction. */
-export interface ScoreResult {
-  rowsScored: number;
-  coverage?: Record<string, unknown> | null;
-  target?: string;
-  task?: string;
-  featureOrder?: string[];
-  extraColumnsIgnored?: string[];
-  predictions?: (number | string)[];
-  predictionsTruncated?: boolean;
-  labels?: (number | string)[] | null;
-  warnings?: string[];
-}
-
-/** Apply a saved model to a new file — what saving one is FOR.
- *
- *  This endpoint has existed and had ZERO frontend callers: `artifactPath` is
- *  stripped from `GET /api/models` on purpose, so the browser had a model it
- *  could see and no way to use. `outputPath` is deliberately not offered here.
- *  Writing the prediction column is the destructive half, and the route
- *  requires the workspace to be named for it because model ids are enumerable
- *  — a bench that reads predictions needs none of that. */
-export async function scoreModelAPI(
-  modelId: string,
-  datasetPath: string
-): Promise<ScoreResult> {
-  const res = await fetch(`${BACKEND}/api/saved-models/${encodeURIComponent(modelId)}/score`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ datasetPath }),
-  });
-  if (!res.ok) throw await failure(res, 'That model could not score this file');
-  return cleanDeep(await res.json());
 }
 
 /** One thing the composer's `/` picker attached to a turn.
@@ -1651,6 +1634,32 @@ export interface SourceCandidate {
 export interface FetchSourcesResult {
   attached: SourceCandidate[];
   failed: SourceCandidate[];
+  resumePrompt?: string;
+}
+
+export interface DeliveryTask {
+  id: string;
+  ask: string;
+  proof: string;
+  status: 'open' | 'delivered';
+  evidenceId: string | null;
+  reason: string;
+  requestMessageId: string;
+  followUps: string[];
+}
+
+export interface DeliveryTasksResult {
+  tasks: DeliveryTask[];
+  open: DeliveryTask[];
+  delivered: DeliveryTask[];
+  current: DeliveryTask | null;
+  upcoming: DeliveryTask[];
+}
+
+export async function fetchDeliveryTasksAPI(projectId: string): Promise<DeliveryTasksResult> {
+  const res = await fetch(`${BACKEND}/api/projects/${projectId}/deliverables`);
+  if (!res.ok) throw await failure(res, 'The delivery task list could not be loaded');
+  return cleanDeep(await res.json());
 }
 
 /**
@@ -1687,6 +1696,9 @@ export interface SavedPipeline {
     args?: Record<string, unknown>;
     label?: string;
     bindings?: string[];
+    nodeId?: string | null;
+    nodeKind?: string | null;
+    needs?: string[];
   }[];
   createdAt: string;
 }
@@ -1894,6 +1906,32 @@ export async function fetchResourcesAPI(opts?: {
 export const fetchAllPipelinesAPI = async () =>
   cleanDeep(await listing<SavedPipeline>(`${BACKEND}/api/projects/pipelines/all`, 'Saved pipelines'));
 
+export async function fetchProjectPipelinesAPI(projectId: string): Promise<Listing<SavedPipeline>> {
+  const listed = await listing<SavedPipeline>(
+    `${BACKEND}/api/projects/${encodeURIComponent(projectId)}/pipelines`, 'Saved pipelines'
+  );
+  if (listed.error) return listed;
+  const resolved = await Promise.all(listed.rows.map(async (row) => {
+    if (Array.isArray(row.steps)) return row;
+    try {
+      const response = await fetch(
+        `${BACKEND}/api/pipelines/${encodeURIComponent(row.pipelineId)}`,
+        { signal: AbortSignal.timeout(10000) }
+      );
+      if (!response.ok) return null;
+      const detail = cleanDeep<SavedPipeline>(await response.json());
+      return detail.projectId === projectId && Array.isArray(detail.steps) ? detail : null;
+    } catch {
+      return null;
+    }
+  }));
+  const rows = resolved.filter((row): row is SavedPipeline => row !== null);
+  return {
+    rows: cleanDeep(rows),
+    error: rows.length === listed.rows.length ? null : 'Some saved pipelines could not be loaded in full.',
+  };
+}
+
 /** Model experiments across every workspace.
  *
  * Cleaned for the same reason pipelines are, and it was the asymmetry: the
@@ -1918,6 +1956,9 @@ export interface PipelineStepResult {
   remediation?: string | null;
   durationSec?: number;
   output?: unknown;
+  artifacts?: string[];
+  resultKeys?: { key: string; kind: 'number' | 'text' }[];
+  resultValues?: Record<string, number | string>;
 }
 
 /** One execution of a saved pipeline. No model is in this path.
@@ -1933,6 +1974,7 @@ export interface PipelineRun {
   version?: number;
   projectId?: string;
   status: 'running' | 'complete' | 'failed' | string;
+  answerStatus?: 'not_declared' | 'not_produced' | 'produced';
   datasetPath?: string;
   /** Provenance of the file this ran on, so two runs on "the same data" are
    *  distinguishable from two runs on a file that changed underneath. */
@@ -1951,6 +1993,26 @@ export interface PipelineRun {
   finishedAt?: string | null;
   error?: string | null;
   steps?: PipelineStepResult[];
+}
+
+export async function startPipelineAPI(
+  pipelineId: string,
+  params: { datasetPath?: string; projectId: string; version?: number; inputs?: Record<string, string> }
+): Promise<PipelineRun> {
+  const res = await fetch(`${BACKEND}/api/pipelines/${encodeURIComponent(pipelineId)}/start`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(params),
+  });
+  if (!res.ok) throw await failure(res, 'The pipeline could not start');
+  return cleanDeep<PipelineRun>(await res.json());
+}
+
+export async function controlPipelineAPI(
+  pipelineId: string, runId: string, action: 'pause' | 'resume' | 'stop'
+): Promise<void> {
+  const res = await fetch(`${BACKEND}/api/pipelines/${encodeURIComponent(pipelineId)}/runs/${encodeURIComponent(runId)}/control`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action }),
+  });
+  if (!res.ok) throw await failure(res, `Could not ${action} the pipeline`);
 }
 
 /** The steps of a run, whichever field carried them. */
@@ -2045,7 +2107,7 @@ export function stepFacts(step: SavedPipeline['steps'][number]): StepFact[] {
  */
 export async function runPipelineAPI(
   pipelineId: string,
-  params: { datasetPath: string; projectId?: string; version?: number }
+  params: { datasetPath?: string; projectId?: string; version?: number; inputs?: Record<string, string> }
 ): Promise<PipelineRun> {
   const res = await fetch(`${BACKEND}/api/pipelines/${pipelineId}/run`, {
     method: 'POST',
@@ -2268,6 +2330,7 @@ export interface WorkspaceFile {
   kind?: string;
   written?: string | null;
   run?: string | null;
+  requestMessageId?: string | null;
   exportable?: boolean;
 }
 
@@ -2297,7 +2360,7 @@ export async function fetchWorkspaceFilesAPI(projectId: string): Promise<Workspa
 export async function fetchWorkspaceFileAPI(
   projectId: string,
   path: string,
-): Promise<{ filename: string; path: string; content: string; sizeBytes: number; truncated: boolean }> {
+): Promise<{ filename: string; path: string; content: string; sizeBytes: number; truncated: boolean; agentAuthored: boolean }> {
   const res = await fetch(
     `${BACKEND}/api/workspace/${projectId}/file?path=${encodeURIComponent(path)}`,
   );
@@ -2409,6 +2472,9 @@ export interface ReproClaim {
 export interface ReproAttempt {
   claimId: string;
   verdict:
+    | 'figure_match'
+    | 'figure_mismatch'
+    | 'derivation_unverified'
     | 'reproduced'
     | 'not_reproduced'
     | 'underspecified'
@@ -2430,6 +2496,7 @@ export interface ReproCheck {
 }
 
 export interface ReproductionProtocol {
+  methodVerified?: boolean;
   claims: ReproClaim[];
   attempts: Record<string, ReproAttempt>;
   /** Documents in the workspace this reproduction could be reading. */
@@ -2604,6 +2671,28 @@ export async function refreshSignalAPI(slug: string): Promise<SignalEnvelope> {
     method: 'POST',
   });
   if (!res.ok) throw await failure(res, 'That signal could not be refreshed');
+  return cleanDeep(await res.json());
+}
+
+export async function schedulePipelineAPI(
+  projectId: string,
+  pipelineId: string,
+  params: {
+    slug: string;
+    intervalSec: number;
+    datasetPath?: string;
+    outputSpec: { step: number; key: string; kind: 'number' | 'text' };
+  }
+): Promise<SignalEnvelope> {
+  const res = await fetch(
+    `${BACKEND}/api/projects/${encodeURIComponent(projectId)}/pipelines/${encodeURIComponent(pipelineId)}/schedule`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    }
+  );
+  if (!res.ok) throw await failure(res, 'This pipeline could not be scheduled');
   return cleanDeep(await res.json());
 }
 

@@ -16,7 +16,7 @@ import json
 
 import pytest
 
-from app.engines.artifacts import MAX_ROWS, from_steps
+from app.engines.artifacts import MAX_ROWS, for_transcript, from_steps
 
 
 def _step(*blocks: dict, tool: str = "run_python",
@@ -48,6 +48,19 @@ LOGIT = [
 def test_no_steps_yields_no_artifacts():
     assert from_steps([]) == []
     assert from_steps(None) == []
+
+
+def test_persisted_chart_turns_keep_their_own_figures():
+    steps = []
+    for step_id, value in (("step-first", 10), ("step-second", 20)):
+        step = _step({"chart_form": "grouped-bar", "measure": "mean",
+                      "of": "amount", "by": "group", "group": "A", "value": value})
+        step["id"] = step_id
+        step["agentAction"] = {"tool": "chart_dataset"}
+        steps.append(step)
+    charts = [item for item in for_transcript(steps) if item["kind"] == "chart"]
+    assert [item["sourceStepId"] for item in charts] == ["step-first", "step-second"]
+    assert [item["groups"][0]["values"][0] for item in charts] == [10, 20]
 
 
 def test_steps_with_no_result_block_yield_nothing():

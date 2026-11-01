@@ -13,6 +13,7 @@ import logging
 
 from app.engines import flow_inspector as _flow
 from app.engines.llm.schema import pairs_to_mapping
+from app.engines.table_io import read_csv
 from app.schemas.dataset import ColumnDataType, ColumnProfile, DatasetProfile
 
 logger = logging.getLogger("labrynn.data_engine")
@@ -71,11 +72,25 @@ class DataEngine:
             raise FileNotFoundError(f"File not found: {file_path}")
         try:
             stat = path.stat()
-            return _profile_cached(
+            profile = _profile_cached(
                 str(path.resolve()), stat.st_mtime_ns, stat.st_size
             ).model_copy(deep=True)
+            return cls._bind_declared_roles(path, profile)
         except OSError:
-            return cls._profile_uncached(path)
+            return cls._bind_declared_roles(path, cls._profile_uncached(path))
+
+    @staticmethod
+    def _bind_declared_roles(path: Path, profile: DatasetProfile) -> DatasetProfile:
+        from app.engines.table_io import declared_roles
+
+        roles = declared_roles(path, [column.name for column in profile.columns])
+        if roles:
+            profile.declaredExcludedColumns = roles["excluded"]
+            profile.declaredSchemaSource = roles["source"]
+            if roles["target"]:
+                profile.targetCandidate = roles["target"]
+                profile.targetCandidateRule = "sidecar_declaration"
+        return profile
 
     @classmethod
     def _profile_uncached(cls, path: Path) -> DatasetProfile:
@@ -117,7 +132,7 @@ class DataEngine:
             # sibling loader in dataset_synthesis_engine already got this right.
             df = pd.read_json(path, lines=(ext == ".jsonl"))
         else:
-            df = pd.read_csv(path)
+            df = read_csv(path)
         total_rows = len(df)
 
         columns_profile: list[ColumnProfile] = []
@@ -739,9 +754,8 @@ def _safe_arithmetic(df: "pd.DataFrame", expression: str, dated: Optional[list[s
     so a new Python syntax feature cannot quietly become reachable.
 
     Admitted: column names, numeric literals, + - * / ** %, unary minus,
-    parentheses, and one comparison that writes a 0/1 indicator column. That is
-    enough for every rate, ratio, share, difference, threshold flag and binary
-    outcome a dataset needs, and nothing else.
+    parentheses, absolute value, square root, and one comparison that writes
+    a 0/1 indicator column.
     """
     try:
         tree = ast.parse(expression.strip(), mode="eval")
@@ -764,6 +778,15 @@ def _safe_arithmetic(df: "pd.DataFrame", expression: str, dated: Optional[list[s
             and isinstance(node.args[0], ast.Compare)
         ):
             return _safe_comparison(df, node.args[0], used)
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id in {"abs", "sqrt"}
+            and len(node.args) == 1
+            and not node.keywords
+        ):
+            value = walk(node.args[0])
+            return abs(value) if node.func.id == "abs" else np.sqrt(value)
         if isinstance(node, ast.BinOp):
             fn = _ARITH_OPS.get(type(node.op))
             if fn is None:
@@ -807,9 +830,9 @@ def _safe_arithmetic(df: "pd.DataFrame", expression: str, dated: Optional[list[s
             return series
         raise TransformError(
             f"derive: {type(node).__name__} is not allowed in an expression. "
-            "Use column names, numbers and + - * / ** % only — no function calls, "
-            "attributes, boolean logic or indexing. The only call-shaped shortcut "
-            "allowed is int(column > value), which creates a 0/1 indicator."
+            "Use column names, numbers, + - * / ** %, abs(value), sqrt(value), "
+            "or int(column > value). Other calls, attributes, boolean logic and "
+            "indexing are not allowed."
         )
 
     result = walk(tree)
@@ -1424,9 +1447,8 @@ class DataTransformer:
         NOT `eval`, and not `df.eval` either: the expression comes from a
         language model and this process holds the user's data and credentials.
         `_safe_arithmetic` walks a parsed AST and admits column names, numeric
-        literals and the six operators in `_ARITH_OPS` — + - * / ** % —
-        counted there rather than here, because this said FIVE while the set
-        held six. Anything else is refused by name.
+        literals, the six operators in `_ARITH_OPS` — + - * / ** % — and
+        unary abs/sqrt. Anything else is refused by name.
         """
         name = str(_need(op, "name", "the new column's name")).strip()
         expression = str(_need(op, "expression",
@@ -2309,11 +2331,11 @@ def _read_any(path: Path) -> pd.DataFrame:
         return pd.read_parquet(path)
     if ext in (".json", ".jsonl"):
         return pd.read_json(path, lines=(ext == ".jsonl"))
-    return pd.read_csv(path)
+    return read_csv(path)
 
 
-def sha256_file(path: Path | str, chunk: int = 1 << 20) -> str:
-    """Content hash, truncated to 16 hex chars — enough to tell two files apart.
+def sha256_file(path: Path | str, chunk: int = 1 << 20, length: int = 16) -> str:
+    """Content hash, shortened for cache keys unless a full digest is requested.
 
     Recorded on every pipeline run: "the same data" and "a file that changed
     underneath us" are otherwise indistinguishable after the fact.
@@ -2327,7 +2349,7 @@ def sha256_file(path: Path | str, chunk: int = 1 << 20) -> str:
             if not block:
                 break
             h.update(block)
-    return h.hexdigest()[:16]
+    return h.hexdigest()[:length]
 
 
 #: How many result rows travel back WITH the transformation record.
@@ -3190,6 +3212,15 @@ def _period_key(values: pd.Series):
     return None
 
 
+def _has_ambiguous_partial_dates(raw: pd.Series, parsed: pd.Series) -> bool:
+    missing = pd.Series(raw)[pd.Series(parsed).isna()]
+    ambiguous = missing[missing.astype(str).str.fullmatch(r"\s*\d{1,2}[-/]\d{1,2}\s*")]
+    if ambiguous.empty:
+        return False
+    _refused(f"order: {getattr(raw, 'name', None) or 'column'} refused as a time axis -- {ambiguous.iloc[0]!r} is an ambiguous partial date")
+    return True
+
+
 def order_key(series: pd.Series):
     """The sortable key for one column, or None if its values do not order time.
 
@@ -3213,6 +3244,8 @@ def order_key(series: pd.Series):
     try:
         parsed = pd.to_datetime(s, errors="coerce", format="mixed")
     except Exception:
+        return None
+    if _has_ambiguous_partial_dates(s, parsed):
         return None
     if float(parsed.notna().mean()) < ORDER_COVERAGE:
         return None
@@ -3269,6 +3302,8 @@ def order_kind(series: pd.Series) -> Optional[dict[str, Any]]:
             try:
                 key = pd.to_datetime(s, errors="coerce", format="mixed")
             except Exception:
+                return None
+            if _has_ambiguous_partial_dates(s, key):
                 return None
             kind, unit = "datetime", "parsed"
     key = pd.Series(key)

@@ -15,23 +15,18 @@
  * replayable capability ever starts needing a model, because the bench could
  * then not run a saved pipeline.
  *
- * Two endpoints here had existed with no caller at all. `POST
- * /api/saved-models/{id}/score` is what saving a model is FOR, and the
- * browser had never called it — `artifactPath` is stripped from
- * `GET /api/models` on purpose, so the UI could see a model and had no way to
- * use one.
+ * Models are listed here, but execution belongs to saved pipelines.
  */
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { AlertTriangle, Check, Database, Loader2, Play, Workflow, X } from 'lucide-react';
+import { AlertTriangle, Check, Database, Loader2, Play, X } from 'lucide-react';
 
 import type {
   Listing,
   ProjectSource,
   ResourceIndex,
   ResourceRow,
-  ScoreResult,
   PipelineRun,
 } from '@/lib/api';
 import { pipelineFailure, pipelineResults } from '@/lib/api';
@@ -172,40 +167,6 @@ export default function BenchPage() {
     [against, files]
   );
 
-  const scoreModel = useCallback(
-    async (r: ResourceRow) => {
-      const key = keyOf(r);
-      const path = against[key] || files[0]?.path;
-      if (!path) return;
-      setOutcome((o) => ({ ...o, [key]: { state: 'running' } }));
-      try {
-        const { scoreModelAPI } = await import('@/lib/api');
-        const res: ScoreResult = await scoreModelAPI(r.ref, path);
-        // `rowsScored` and nothing else. No accuracy is reported, because
-        // scoring a new file has no labels to be right about — printing one
-        // would be inventing the thing this whole product refuses to invent.
-        const warn = res.warnings?.length ? ` · ${res.warnings.length} warning(s)` : '';
-        setOutcome((o) => ({
-          ...o,
-          [key]: {
-            state: 'done',
-            text: `${res.rowsScored.toLocaleString()} rows scored${warn}`,
-            measured: true,
-          },
-        }));
-      } catch (e) {
-        setOutcome((o) => ({
-          ...o,
-          [key]: {
-            state: 'failed',
-            text: e instanceof Error ? e.message : 'That model could not score this file',
-          },
-        }));
-      }
-    },
-    [against, files]
-  );
-
   if (!activeProjectId) {
     return (
       <div className="app-ground">
@@ -222,13 +183,9 @@ export default function BenchPage() {
     );
   }
 
-  const Row: React.FC<{ row: ResourceRow; action?: 'run' | 'score' }> = ({ row, action }) => {
+  const Row: React.FC<{ row: ResourceRow; action?: 'run' }> = ({ row, action }) => {
     const key = keyOf(row);
     const state = outcome[key] ?? { state: 'idle' };
-    // A model with no kept artefact cannot score, and the control says so
-    // rather than failing on click. A button that offers something it will
-    // refuse has told the user the wrong thing twice.
-    const blocked = row.kind === 'model' && !row.detail.scoreable;
     const busy = state.state === 'running';
 
     return (
@@ -277,13 +234,8 @@ export default function BenchPage() {
 
         {action && (
           <button
-            onClick={() => (action === 'run' ? void runPipeline(row) : void scoreModel(row))}
-            disabled={blocked || busy || files.length === 0}
-            title={
-              blocked
-                ? 'This candidate was cross-validated and discarded, so there is no fitted artefact to score with.'
-                : undefined
-            }
+            onClick={() => void runPipeline(row)}
+            disabled={busy || files.length === 0}
             className="btn-projected t-2xs flex shrink-0 items-center gap-1 px-2 py-1"
           >
             {busy ? (
@@ -291,7 +243,7 @@ export default function BenchPage() {
             ) : (
               <Play className="h-3 w-3" />
             )}
-            {action === 'run' ? 'Run' : 'Score'}
+            Run
           </button>
         )}
       </div>
@@ -376,9 +328,12 @@ export default function BenchPage() {
                   nothing trained in this workspace yet
                 </p>
               ) : (
-                byKind.model.map((r) => <Row key={keyOf(r)} row={r} action="score" />)
+                byKind.model.map((r) => <Row key={keyOf(r)} row={r} />)
               )}
             </div>
+            <Link href="/design" className="t-2xs px-3 pb-3 text-[var(--measured)] underline">
+              Add a model node to a pipeline in Design
+            </Link>
           </section>
 
           <section className="pane flex flex-col">
@@ -398,13 +353,6 @@ export default function BenchPage() {
           </section>
         </div>
 
-        {/* Autorun and schedules are NOT here yet, and the reason is worth
-            stating on the screen rather than leaving as a missing button.
-            `PipelineConfig.schedule` is stored, validated, and fires nothing —
-            its own `NOT_YET_REASONS` entry says so. The scheduler that DOES
-            exist drives signals, and a signal is a pipeline plus a number it
-            tracks, so scheduling a pipeline here means choosing which measured
-            figure the schedule watches. */}
         <section className="pane shrink-0">
           <header className="pane-header">
             <div className="section-head">
@@ -413,32 +361,14 @@ export default function BenchPage() {
             </div>
           </header>
           <div className="p-3">
-            {/* This said "not wired yet" and "nothing fires from it", which was
-                true when it was written and is FALSE now:
-                `POST /api/projects/{id}/pipelines/{id}/schedule` puts a saved
-                pipeline on the signals scheduler. A panel telling the user
-                something is unbuilt when it works is rule 6 exactly inverted,
-                and `test_bench.py` was mechanically pinning the false sentence
-                — so the copy could not be corrected without the test, and the
-                two land together.
-
-                No control here yet, deliberately: scheduling needs a slug, an
-                interval and WHICH measured figure to watch, and a form that
-                guesses any of those would schedule the wrong thing quietly.
-                That is the next increment, and saying so is not the same as
-                claiming the mechanism is missing. */}
             <p className="t-sm max-w-[68ch] text-[var(--text-muted)]">
-              A pipeline can be put on a schedule, and a schedule <em>watches one measured
-              figure</em> rather than merely firing: that is what makes it a monitor you can
-              act on instead of a run nobody reads. It reuses the scheduler this machine
-              already has — a due clock, a floor on how often a pipeline may re-run, and one
-              refresh at a time so a train step cannot saturate the box.
+              A schedule watches one measured figure from a saved pipeline. Run the pipeline
+              first, then choose the result, cadence, and name in its run panel. The local
+              backend must stay running for automatic refresh.
             </p>
-            <p className="t-sm mt-2 max-w-[68ch] text-[var(--text-muted)]">
-              Setting one up needs three things a form must not guess: a permanent name, a
-              cadence, and which figure of which step the schedule tracks. Until that form
-              exists, ask Labrynn to schedule a pipeline in build mode.
-            </p>
+            <Link href="/pipelines" className="t-sm mt-2 inline-block text-[var(--measured)] underline">
+              Open saved pipelines
+            </Link>
           </div>
         </section>
       </div>

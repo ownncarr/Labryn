@@ -47,6 +47,7 @@ user that owns `.env` and `.labrynn/` — and that is not what this is.
 """
 import os
 import re
+import hashlib
 import subprocess
 import sys
 import tempfile
@@ -64,6 +65,15 @@ _SECRET_ENV = re.compile(r"API_KEY|SECRET|TOKEN|PASSWORD|PASSWD|CREDENTIAL", re.
 def is_secret_env(name: str) -> bool:
     """True if this environment variable must not reach model-authored code."""
     return bool(_SECRET_ENV.search(name))
+
+
+def _plot_fingerprint(path: Path) -> tuple[int, int, int, str]:
+    stat = path.stat()
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for block in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(block)
+    return stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size, digest.hexdigest()
 
 
 #: Ships next to this module; contains ONLY `sitecustomize.py`, so putting it
@@ -298,7 +308,9 @@ class ExecutionSandbox:
             script_path = script_file.name
 
         # Snapshot pre-existing plots so `artifacts` reports only what THIS run created.
-        pre_existing_plots = {f.name for f in plots_dir.glob("*.png")}
+        pre_existing_plots = {
+            file.name: _plot_fingerprint(file) for file in plots_dir.glob("*.png")
+        }
 
         start_time = time.time()
         peak_ram_mb = 0.0
@@ -505,7 +517,7 @@ class ExecutionSandbox:
             artifacts = [
                 str(f.relative_to(self.workspace_path))
                 for f in sorted(plots_dir.glob("*.png"))
-                if f.name not in pre_existing_plots
+                if pre_existing_plots.get(f.name) != _plot_fingerprint(f)
             ]
 
             return ExecutionResult(

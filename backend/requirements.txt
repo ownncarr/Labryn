@@ -32,7 +32,7 @@ Pillow>=10.0.0
 # binary; the models ship INSIDE the wheel, so a scan is readable offline with
 # no API key and no first-run download. It pulls opencv-python and onnxruntime,
 # about 170 MB on disk — the price of OCR that does not need a provider.
-rapidocr-onnxruntime>=1.4.4
+rapidocr-onnxruntime>=1.2.3
 openpyxl>=3.1.0
 grpcio>=1.60.0
 grpcio-tools>=1.60.0
@@ -65,4 +65,5 @@ statsmodels>=0.14
 # torch.nn.TransformerEncoder with randomly initialised weights, fitted on the
 # user's own rows. A pretrained LLM is a different product decision.
 --extra-index-url https://download.pytorch.org/whl/cpu
-torch==2.14.0+cpu
+torch==2.14.0+cpu; sys_platform == "linux" and platform_machine == "x86_64"
+torch==2.14.0; sys_platform != "linux" or platform_machine != "x86_64"

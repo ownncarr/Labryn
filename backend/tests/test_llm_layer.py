@@ -32,6 +32,45 @@ from app.engines.llm import (
 from app.engines.llm import client as client_mod
 from app.engines.llm.schema import null_stripped
 
+
+def test_missing_selector_is_restored_only_for_one_valid_action():
+    schema = {"anyOf": [
+        {"type": "object", "properties": {
+            "tool": {"enum": ["read_file"]}, "path": {"type": "string"},
+        }, "required": ["tool", "path"]},
+        {"type": "object", "properties": {
+            "tool": {"enum": ["finish"]}, "answer": {"type": "string"},
+        }, "required": ["tool", "answer"]},
+    ]}
+    message = AIMessage(content='{"path":"notes.txt"}')
+
+    data, errors, native = client_mod._parse_structured(
+        message, message.content, "prompt_extract", schema,
+    )
+
+    assert data == {"path": "notes.txt", "tool": "read_file"}
+    assert errors == []
+    assert native is False
+
+
+def test_missing_selector_is_not_guessed_when_actions_overlap():
+    schema = {"anyOf": [
+        {"type": "object", "properties": {
+            "tool": {"enum": ["read_file"]}, "path": {"type": "string"},
+        }, "required": ["tool", "path"]},
+        {"type": "object", "properties": {
+            "tool": {"enum": ["read_document"]}, "path": {"type": "string"},
+        }, "required": ["tool", "path"]},
+    ]}
+    message = AIMessage(content='{"path":"notes.txt"}')
+
+    data, errors, _ = client_mod._parse_structured(
+        message, message.content, "prompt_extract", schema,
+    )
+
+    assert data == {"path": "notes.txt"}
+    assert errors
+
 # ---------------------------------------------------------------------------
 # A scripted provider. Records every bound kwarg so the tests can assert what
 # actually went on the wire.

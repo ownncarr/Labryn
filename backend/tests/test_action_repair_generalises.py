@@ -8,6 +8,7 @@ code, value vs claimed, and multiple claims about the same feature.
 from app import store
 from app.engines import agent_loop as al
 from app.engines import workspace_tools as wt
+from app.engines.llm.schema import validate
 
 
 def test_near_miss_action_arguments_are_normalised(temp_workspace, monkeypatch):
@@ -75,6 +76,25 @@ def test_two_hypotheses_can_share_a_feature_when_targets_differ(temp_workspace, 
     assert "retrofit->failure_rate" in loop.registered
     assert loop._lookup_registration("retrofit", target="efficiency_gain")["target"] == "efficiency_gain"
     assert loop._lookup_registration("retrofit", target="failure_rate")["target"] == "failure_rate"
+
+
+def test_a_predictive_metric_is_a_recoverable_tool_error_not_a_schema_stop(temp_workspace):
+    action = {
+        "thought": "register the claim",
+        "tool": "record_hypothesis",
+        "hypothesis": "a model beats its baseline",
+        "falsifier": "accuracy <= baseline",
+        "feature": "predictor",
+        "target": "outcome",
+        "effect_measure": "accuracy",
+    }
+    schema = al._as_union(al.ACTION_SCHEMA, {"record_hypothesis"})
+    assert validate(action, schema) == []
+    loop = al.AgentLoop("proj-metric-not-effect", save_pipeline=False)
+    observation, ok, error_class = loop._execute("record_hypothesis", action, 0)
+    assert not ok and error_class == "InvalidArguments"
+    assert "model evaluation" in observation
+    assert not loop.registered
 
 
 def test_dynamic_file_reading_python_is_not_served_from_repeat_cache():

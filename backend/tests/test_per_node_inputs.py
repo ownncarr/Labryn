@@ -207,14 +207,8 @@ def test_the_request_bounds_the_inputs():
     assert limits, "the inputs map is unbounded"
 
 
-def test_the_dataset_path_is_still_required():
-    """Every pipeline saved before this existed binds `${DATASET}`. Making the
-    field optional would let one of those be run with nothing, and the refusal
-    would come from inside the engine rather than from request validation."""
-    import pydantic
-    import pytest as _pytest
-
+def test_a_source_first_request_needs_no_seed_dataset():
     from app.api.pipelines import RunPipelineRequest
 
-    with _pytest.raises(pydantic.ValidationError):
-        RunPipelineRequest(inputs={"n": "data/x.csv"})
+    request = RunPipelineRequest(inputs={"n": "data/x.csv"})
+    assert request.datasetPath is None

@@ -52,6 +52,7 @@ from pathlib import Path
 from typing import Any, Iterator, Optional
 
 import pandas as pd
+from app.engines.table_io import read_csv
 
 logger = logging.getLogger("labrynn.profile_stream")
 
@@ -251,7 +252,7 @@ def _chunks(path: Path) -> Iterator["pd.DataFrame"]:
         # honest fallback and parquet is already columnar and compressed.
         yield pd.read_parquet(path)
         return
-    yield from pd.read_csv(path, chunksize=CHUNK_ROWS)
+    yield from read_csv(path, chunksize=CHUNK_ROWS)
 
 
 def stream_profile(path: Path) -> dict[str, Any]:

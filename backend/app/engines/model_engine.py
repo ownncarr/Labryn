@@ -71,9 +71,12 @@ from sklearn.ensemble import (
 )
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import LogisticRegression, Ridge
+from sklearn.metrics import log_loss
 from sklearn.model_selection import (
     GroupKFold,
     KFold,
+    RepeatedKFold,
+    RepeatedStratifiedKFold,
     StratifiedGroupKFold,
     StratifiedKFold,
     TimeSeriesSplit,
@@ -84,7 +87,7 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
 from app.engines import flow_inspector as _flow
-from app.engines.data_engine import order_column, order_key, order_kind
+from app.engines.data_engine import order_column, order_key, order_kind, sha256_file
 from app.schemas import model as model_contract
 from app.schemas.experiment import ModelExperiment
 
@@ -443,7 +446,9 @@ def _read_frame(path: Path, row_cap: int) -> pd.DataFrame:
         return pd.read_parquet(path).head(row_cap)
     if ext in (".json", ".jsonl"):
         return pd.read_json(path, lines=(ext == ".jsonl")).head(row_cap)
-    return pd.read_csv(path, nrows=row_cap)
+    from app.engines.table_io import read_csv
+
+    return read_csv(path, nrows=row_cap)
 
 
 #: What `_infer_task` answers when the file has no column that can serve as a
@@ -572,7 +577,8 @@ def _time_axis(series: pd.Series) -> _flow.Check:
 
 
 def _split_columns(
-    df: pd.DataFrame, target: str, time_col: Optional[str] = None
+    df: pd.DataFrame, target: str, time_col: Optional[str] = None,
+    excluded: frozenset[str] = frozenset(),
 ) -> tuple[list[str], list[str], dict[str, str]]:
     """Partition features into numeric / categorical, recording what was dropped and why.
 
@@ -596,6 +602,9 @@ def _split_columns(
     n = len(df)
     for col in df.columns:
         if col == target:
+            continue
+        if col in excluded:
+            dropped[col] = "excluded by the declared feature schema"
             continue
         s = df[col]
         distinct = int(s.nunique(dropna=True))
@@ -985,7 +994,20 @@ def _candidates(task: str) -> list[dict[str, Any]]:
     ]
 
 
-def _scoring(task: str) -> tuple[dict[str, str], str, str]:
+def _d2_log_loss(estimator: Any, features: pd.DataFrame, target: pd.Series) -> float:
+    probabilities = estimator.predict_proba(features)
+    classes = np.asarray(estimator.classes_)
+    observed = np.asarray(target)
+    prior = np.asarray([(observed == label).sum() for label in classes], dtype=float)
+    prior /= len(observed)
+    reference = np.broadcast_to(prior, probabilities.shape)
+    reference_loss = log_loss(observed, reference, labels=classes)
+    if reference_loss <= 0:
+        return float("nan")
+    return float(1 - log_loss(observed, probabilities, labels=classes) / reference_loss)
+
+
+def _scoring(task: str) -> tuple[dict[str, Any], str, str]:
     """(scorer map, headline key, human name of the headline metric).
 
     Headline is D2 for classification: 1 - loss(model)/loss(prior), so <= 0
@@ -997,14 +1019,14 @@ def _scoring(task: str) -> tuple[dict[str, str], str, str]:
     """
     if task == "binary":
         return (
-            {"d2": "d2_log_loss_score", "roc_auc": "roc_auc", "average_precision": "average_precision",
+            {"d2": _d2_log_loss, "roc_auc": "roc_auc", "average_precision": "average_precision",
              "neg_log_loss": "neg_log_loss", "neg_brier": "neg_brier_score", "balanced_accuracy": "balanced_accuracy"},
             "d2",
             "D2 log-loss skill vs. class prior",
         )
     if task == "multiclass":
         return (
-            {"d2": "d2_log_loss_score", "roc_auc_ovr_weighted": "roc_auc_ovr_weighted",
+            {"d2": _d2_log_loss, "roc_auc_ovr_weighted": "roc_auc_ovr_weighted",
              "neg_log_loss": "neg_log_loss", "balanced_accuracy": "balanced_accuracy"},
             "d2",
             "D2 log-loss skill vs. class prior",
@@ -1048,10 +1070,10 @@ class ModelEngine:
         dataset_profile: dict[str, Any],
         constraints: dict[str, Any],
         *,
-        artifact_dir: Path,
+        artifact_dir: Optional[Path],
         run_id: Optional[str] = None,
     ) -> dict[str, Any]:
-        """Train, persist the champion, and return rows ready for `store.save_models`.
+        """Train and optionally persist the champion; return measured candidate rows.
 
         The single entry point the agent loop and the API both use, so there is
         one definition of "a trained model was saved" rather than two that drift.
@@ -1096,7 +1118,8 @@ class ModelEngine:
             "error": None,
             "models": rows,
             "artifact": artifact or None,
-            "artifactNote": report.get("artifact_note"),
+            "artifactNote": (report.get("artifact_note") if artifact_dir is not None
+                             else "Evaluation only: no fitted model was saved."),
             "report": report,
         }
 
@@ -1190,6 +1213,19 @@ class ModelEngine:
                 df[target] if target else None,
                 no_target_reason=report.pop("no_target_reason", None),
             )
+            requested_task = str(constraints.get("task") or "auto")
+            if requested_task not in ("auto", "regression"):
+                raise _Unsupported(
+                    f"task must be 'auto' or 'regression', not {requested_task!r}"
+                )
+            if requested_task == "regression":
+                if target is None or not pd.api.types.is_numeric_dtype(df[target]) \
+                        or pd.api.types.is_bool_dtype(df[target]):
+                    raise _Unsupported(
+                        "regression was requested, but the selected target is not numeric"
+                    )
+                task = "regression"
+                task_reason = "numeric regression explicitly requested for this target"
         except _Unsupported as exc:
             report["error"] = str(exc)
             return report
@@ -1222,6 +1258,19 @@ class ModelEngine:
             return report
 
         y = df[target]
+        excluded = frozenset(
+            str(column) for column in (
+                list(dataset_profile.get("declaredExcludedColumns") or [])
+                + list(constraints.get("excludeColumns") or [])
+            )
+        )
+        unknown = excluded - set(df.columns)
+        if unknown:
+            report["error"] = f"excluded feature column(s) do not exist: {', '.join(sorted(unknown))}"
+            return report
+        if target in excluded:
+            report["error"] = f"target column {target!r} cannot also be excluded"
+            return report
         order = _order_info(df, target)
         if order is not None and order["monotone_frac"] >= 0.95:
             # A row with no readable time value cannot be placed on the axis, and
@@ -1241,7 +1290,7 @@ class ModelEngine:
                     "sorting puts every one of them inside the final test window"
                 )
         numeric, categorical, dropped = _split_columns(
-            df, target, order["column"] if order else None
+            df, target, order["column"] if order else None, excluded
         )
         if not numeric and not categorical:
             report["error"] = (
@@ -1251,7 +1300,20 @@ class ModelEngine:
             return report
 
         n_rows = len(df)
-        n_splits = 5
+        requested_splits = constraints.get("nSplits")
+        if requested_splits is not None and (
+            type(requested_splits) is not int or not 2 <= requested_splits <= 100
+        ):
+            report["error"] = "nSplits must be an integer from 2 to 100"
+            return report
+        n_splits = requested_splits if requested_splits is not None else 5
+        n_repeats = constraints.get("nRepeats", 1)
+        if type(n_repeats) is not int or not 1 <= n_repeats <= 100:
+            report["error"] = "nRepeats must be an integer from 1 to 100"
+            return report
+        if n_splits * n_repeats > 200:
+            report["error"] = "requested cross-validation exceeds 200 fits per candidate"
+            return report
         class_counts: dict[str, int] = {}
         if task in ("binary", "multiclass"):
             counts = y.value_counts()
@@ -1263,6 +1325,12 @@ class ModelEngine:
                 )
                 return report
             if min_class < n_splits:
+                if requested_splits is not None:
+                    report["error"] = (
+                        f"requested {n_splits} folds, but the rarest class has only "
+                        f"{min_class} rows; the method cannot be executed on this population"
+                    )
+                    return report
                 n_splits = min_class
                 report["caveats"].append(
                     f"n_splits reduced to {n_splits}: the rarest class has only {min_class} rows"
@@ -1273,6 +1341,22 @@ class ModelEngine:
             return report
 
         split = _choose_splitter(df, target, task, n_splits)
+        if n_repeats > 1:
+            if split["name"] == "KFold":
+                split["splitter"] = RepeatedKFold(
+                    n_splits=n_splits, n_repeats=n_repeats, random_state=_SEED,
+                )
+            elif split["name"] == "StratifiedKFold":
+                split["splitter"] = RepeatedStratifiedKFold(
+                    n_splits=n_splits, n_repeats=n_repeats, random_state=_SEED,
+                )
+            else:
+                report["error"] = (
+                    f"repeated random cross-validation cannot safely replace {split['name']}; "
+                    "use a method-specific time or group splitter"
+                )
+                return report
+            split["name"] = type(split["splitter"]).__name__
         if split["time_col"]:
             # Time-ordered folds are only meaningful on time-ordered rows, and
             # the sort key comes from the same detector that chose the column --
@@ -1284,8 +1368,27 @@ class ModelEngine:
             y = df[target]
 
         X = df[numeric + categorical]
+        folds = _fold_indices(split, X, y)
+        unavailable = [
+            column for column in X.columns
+            if any(not X.iloc[train][column].notna().any() for train, _ in folds)
+        ]
+        if unavailable:
+            for column in unavailable:
+                dropped[column] = "no observed values in at least one training fold"
+            numeric = [column for column in numeric if column not in unavailable]
+            categorical = [column for column in categorical if column not in unavailable]
+            report["caveats"].append(
+                "Excluded predictors absent from at least one training window: "
+                + ", ".join(unavailable)
+                + ". An imputer cannot fit a feature it has never observed."
+            )
+            if not numeric and not categorical:
+                report["error"] = "no predictor has observed values in every training fold"
+                return report
+            X = df[numeric + categorical]
         scoring, headline, metric_human = _scoring(task)
-        metric_name = f"{metric_human} ({n_splits}-fold {split['name']} CV)"
+        metric_name = f"{metric_human} ({n_repeats}x{n_splits}-fold {split['name']} CV)" if n_repeats > 1 else f"{metric_human} ({n_splits}-fold {split['name']} CV)"
         correlations = _target_correlations(df, target, task, numeric)
 
         report.update({
@@ -1304,6 +1407,7 @@ class ModelEngine:
             "time_col": split["time_col"],
             "order_column": split.get("order"),
             "n_splits": n_splits,
+            "n_repeats": n_repeats,
             "metric_name": metric_name,
             "metric_key": headline,
             "pipeline_steps": ["ColumnTransformer(impute+scale | impute+onehot)", "estimator"],
@@ -1426,6 +1530,7 @@ class ModelEngine:
                     headline=headline,
                     n_rows=n_rows,
                     n_splits=n_splits,
+                    n_repeats=n_repeats,
                     pilot_n=pilot_n,
                     max_ram_mb=max_ram_mb,
                     remaining_budget=max(0.0, min(per_candidate_budget, time_budget - spent)),
@@ -1554,7 +1659,14 @@ class ModelEngine:
         if not path.exists():
             raise _Unsupported(f"dataset file no longer exists at {path}")
 
+        input_fingerprint = sha256_file(path, length=64)
         df = _read_frame(path, row_cap)
+        if sha256_file(path, length=64) != input_fingerprint:
+            raise _Unsupported(
+                "dataset changed while training rows were being read; no result can be "
+                "attributed to one input version. Retry with an unchanged file."
+            )
+        report["dataset_fingerprint"] = input_fingerprint
         total = int(dataset_profile.get("rowCount") or 0)
         # `or len(df)` made the caveat conditional on the CALLER: with no
         # rowCount key, total == len(df) and a 250k-row file capped at 100k
@@ -1607,6 +1719,7 @@ class ModelEngine:
         headline: str,
         n_rows: int,
         n_splits: int,
+        n_repeats: int,
         pilot_n: int,
         max_ram_mb: float,
         remaining_budget: float,
@@ -1669,7 +1782,7 @@ class ModelEngine:
         pilot_ram = pilot_stats["peak_rss_mb"]
         growth = _scale(pilot_n, n_rows, cand["cost"])
         # k folds, each fitting (k-1)/k of the data, plus a 1.2 safety margin on RAM.
-        est_time = pilot_sec * growth * n_splits * ((n_splits - 1) / n_splits)
+        est_time = pilot_sec * growth * n_splits * n_repeats * ((n_splits - 1) / n_splits)
         est_ram = max(pilot_ram, pilot_ram * growth * 1.2)
         base["estimated_time_sec"] = est_time
         base["estimated_ram_mb"] = est_ram
@@ -1710,7 +1823,7 @@ class ModelEngine:
         _send(
             PROGRESS_SINK.get(), phase="candidate_started", candidate=cand["name"],
             algorithm=cand["algorithm"], candidateIndex=candidate_index,
-            candidateCount=candidate_count, folds=n_splits,
+            candidateCount=candidate_count, folds=n_splits * n_repeats,
             # None, not 0: the clones cross_validate is about to fit are
             # unreachable from here, so this fit's position is NOT MEASURED.
             iteration=None, **base["progress"],
@@ -2141,6 +2254,28 @@ def _output_shape(
     return shape
 
 
+def observed_method(report: dict[str, Any]) -> dict[str, Any]:
+    method = {
+        "coverage": "reported_fields_only",
+        "datasetSha256": report.get("dataset_fingerprint"),
+        "family": "supervised_tabular",
+        "target": report.get("target"),
+        "populationRows": report.get("n_rows"),
+        "numericFeatures": report.get("numeric_features"),
+        "categoricalFeatures": report.get("categorical_features"),
+        "droppedColumns": report.get("dropped_columns"),
+        "preprocessing": report.get("pipeline_steps"),
+        "selectedEstimator": report.get("selected"),
+        "splitter": report.get("splitter"),
+        "folds": report.get("n_splits"),
+        "metric": report.get("metric_name"),
+        "seed": report.get("seed"),
+    }
+    if "n_repeats" in report:
+        method["repetitions"] = report["n_repeats"]
+    return method
+
+
 def save_model_artifact(
     pipe: Pipeline,
     report: dict[str, Any],
@@ -2178,6 +2313,7 @@ def save_model_artifact(
         "splitter": report.get("splitter"),
         "sklearnVersion": sklearn.__version__,
         "trainedRows": report.get("n_rows"),
+        "observedMethod": observed_method(report),
     }
     joblib.dump(bundle, path)
     return {"path": str(path), **{k: v for k, v in bundle.items() if k != "pipeline"}}

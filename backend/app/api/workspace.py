@@ -1,3 +1,4 @@
+import asyncio
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException
@@ -7,7 +8,7 @@ from app import store
 from app.config import settings
 from app.engines import boundaries
 from app.engines import workspace_tools as wt
-from app.engines.artifact_engine import ArtifactEngine
+from app.engines.artifact_engine import ArtifactEngine, visible_root_output
 
 router = APIRouter(prefix="/workspace", tags=["Workspace"])
 
@@ -26,7 +27,7 @@ def _checked_id(project_id: str) -> str:
         raise HTTPException(status_code=400, detail=str(e))
 
 
-def _resolve_within_project(project_id: str, path: str) -> Path:
+def _resolve_within_project(project_id: str, path: str, *, preview: bool = False) -> Path:
     """Resolve `path` and require it to stay inside THIS project's directory.
 
     Containment was previously checked against WORKSPACE_ROOT, so a path like
@@ -65,7 +66,14 @@ def _resolve_within_project(project_id: str, path: str) -> Path:
     # as `Data/repro.py` (allowed, because "Data" is not in a lowercase tuple),
     # resolve to `data/repro.py`, and be served.
     relative = "" if candidate == project_root else str(candidate.relative_to(project_root))
-    if not boundaries.export_lane(relative):
+    from app.engines import workspace_files
+
+    research_state = (
+        preview
+        and candidate.parent == project_root
+        and candidate.name in {workspace_files.filename_for(kind) for kind in workspace_files.KINDS}
+    )
+    if not boundaries.export_lane(relative) and not research_state and not visible_root_output(project_id, candidate):
         raise HTTPException(
             status_code=403,
             detail="That folder holds Labrynn's pipeline internals and is not exportable. "
@@ -119,7 +127,7 @@ async def get_workspace_files(project_id: str):
 @router.get("/{project_id}/file")
 async def read_workspace_file(project_id: str, path: str):
     """Reads an artifact file's text contents."""
-    full_path = _resolve_within_project(project_id, path)
+    full_path = _resolve_within_project(project_id, path, preview=True)
 
     if full_path.suffix.lower() not in _TEXT_SUFFIXES:
         raise HTTPException(
@@ -139,6 +147,75 @@ async def read_workspace_file(project_id: str, path: str):
         "content": content,
         "sizeBytes": size,
         "truncated": size > max_bytes,
+        "agentAuthored": wt.relative_in_project(project_id, full_path)
+        in store.authored_by_earlier_runs(project_id),
+    }
+
+
+@router.get("/{project_id}/paper")
+async def preview_paper(project_id: str, path: str):
+    full_path = _resolve_within_project(project_id, path, preview=True)
+    if full_path.suffix.lower() != ".pdf":
+        raise HTTPException(status_code=415, detail="Only PDF files have a native browser preview.")
+    return FileResponse(
+        full_path,
+        filename=full_path.name,
+        media_type="application/pdf",
+        content_disposition_type="inline",
+        headers={"X-Content-Type-Options": "nosniff"},
+    )
+
+
+@router.get("/{project_id}/plot")
+async def preview_plot(project_id: str, path: str, run: str | None = None):
+    if run:
+        try:
+            project_root = (settings.WORKSPACE_ROOT / _checked_id(project_id)).resolve()
+            full_path = (project_root / path).resolve()
+        except (ValueError, OSError) as error:
+            raise HTTPException(status_code=400, detail=f"That path cannot be read: {error}") from error
+        if not full_path.is_relative_to(project_root):
+            raise HTTPException(status_code=403, detail="Path escapes the project workspace")
+    else:
+        full_path = _resolve_within_project(project_id, path, preview=True)
+    plots_dir = (settings.WORKSPACE_ROOT / _checked_id(project_id) / "plots").resolve()
+    if full_path.suffix.lower() != ".png" or not (
+        full_path.parent == plots_dir or visible_root_output(project_id, full_path)
+    ):
+        raise HTTPException(status_code=415, detail="Only generated PNG plots can be previewed here.")
+    if run:
+        from app.engines import run_graph
+
+        canonical_path = str(full_path.relative_to(project_root)).replace("\\", "/")
+        preserved = run_graph.preserved_artifact_for_run(project_id, canonical_path, run)
+        if preserved is None:
+            raise HTTPException(status_code=404, detail="No preserved plot was recorded for this run.")
+        full_path = preserved
+    return FileResponse(
+        full_path,
+        filename=Path(path).name,
+        media_type="image/png",
+        content_disposition_type="inline",
+        headers={"X-Content-Type-Options": "nosniff"},
+    )
+
+
+@router.get("/{project_id}/document-text")
+async def preview_document_text(project_id: str, path: str):
+    full_path = _resolve_within_project(project_id, path, preview=True)
+    if full_path.suffix.lower() != ".docx":
+        raise HTTPException(status_code=415, detail="Only Word documents use this text preview.")
+    from app.engines import extract
+
+    document = await asyncio.to_thread(extract.extract, full_path)
+    if not document.ok:
+        raise HTTPException(status_code=422, detail="This document could not be read.")
+    limit = 512 * 1024
+    return {
+        "content": document.text[:limit],
+        "truncated": len(document.text) > limit,
+        "method": document.method,
+        "pageCount": len(document.pages),
     }
 
 

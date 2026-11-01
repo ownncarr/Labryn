@@ -56,6 +56,7 @@ from __future__ import annotations
 import csv
 import io
 import logging
+import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -174,7 +175,7 @@ EXTRACTED_SUFFIXES = PDF_SUFFIXES + IMAGE_SUFFIXES + DOCX_SUFFIXES + XLSX_SUFFIX
 #: of its own script, which is the `write_file` -> `read_file` hole with a new
 #: key. `resources.DATA_SUFFIXES` owns the data half and `profile_dataset`
 #: grounds it by MEASURING it, which is a different and stronger thing.
-TEXT_SUFFIXES = (".md", ".markdown", ".txt", ".rst")
+TEXT_SUFFIXES = (".md", ".markdown", ".txt", ".rst", ".names")
 
 #: THE ONE ANSWER TO "WHAT CAN `read_document` OPEN". `extract()` dispatches on
 #: it below, so it cannot drift from what the tool does. Every caller that asks
@@ -267,6 +268,7 @@ class Document:
     error: str = ""
     pages: list[Page] = field(default_factory=list)
     tables: list[Table] = field(default_factory=list)
+    unparsedTables: list[dict[str, Any]] = field(default_factory=list)
     #: Pages the FILE has. `len(pages)` is how many were read; they differ when a
     #: ceiling truncated the work, and the difference is the thing worth saying.
     pageCount: int = 0
@@ -331,6 +333,7 @@ class Document:
             "charCount": len(self.text),
             "pages": [p.to_dict() for p in self.pages],
             "tables": [t.to_dict() for t in self.tables],
+            "unparsedTables": self.unparsedTables,
             "notes": self.notes,
         }
 
@@ -979,6 +982,46 @@ def _rasterise(page: Any) -> Optional[bytes]:
     return buf.getvalue()
 
 
+def _pdf_reading_order(page: Any) -> str:
+    """Read clear two-column body text column-first, without splitting a wide title.
+
+    A page with a central stream of words may be a table or ordinary prose;
+    leave it in the PDF's original order rather than guessing a layout.
+    """
+    width = float(page.width)
+    height = float(page.height)
+    midpoint = width / 2
+    words = [word for word in page.extract_words(x_tolerance_ratio=TEXT_X_TOLERANCE_RATIO)
+             if height * 0.12 < float(word["top"]) < height * 0.90]
+    if len(words) < 30:
+        return (page.extract_text(x_tolerance_ratio=TEXT_X_TOLERANCE_RATIO) or "").strip()
+    left = sum(float(word["x1"]) < midpoint - width * 0.03 for word in words)
+    right = sum(float(word["x0"]) > midpoint + width * 0.03 for word in words)
+    gutter = sum(float(word["x0"]) < midpoint + width * 0.01
+                 and float(word["x1"]) > midpoint - width * 0.01 for word in words)
+    if min(left, right) < len(words) * 0.15 or gutter > len(words) * 0.04:
+        return (page.extract_text(x_tolerance_ratio=TEXT_X_TOLERANCE_RATIO) or "").strip()
+
+    heading_words = [word for word in page.extract_words(
+        x_tolerance_ratio=TEXT_X_TOLERANCE_RATIO)
+        if float(word["top"]) < height * 0.18
+        and float(word["x0"]) < midpoint < float(word["x1"])]
+    body_top = max((float(word["bottom"]) for word in heading_words), default=0.0)
+    parts = []
+    regions = ([(0, 0, width, body_top)] if body_top else []) + [
+        (0, body_top, midpoint, height),
+        (midpoint, body_top, width, height),
+    ]
+    for region in regions:
+        if region[3] <= region[1]:
+            continue
+        part = (page.crop(region).extract_text(
+            x_tolerance_ratio=TEXT_X_TOLERANCE_RATIO) or "").strip()
+        if part:
+            parts.append(part)
+    return "\n\n".join(parts)
+
+
 def _extract_pdf(path: Path, doc: Document, deadline: float) -> Document:
     try:
         import pdfplumber
@@ -1016,8 +1059,7 @@ def _extract_pdf(path: Path, doc: Document, deadline: float) -> Document:
             started = time.monotonic()
 
             try:
-                text = (page.extract_text(
-                    x_tolerance_ratio=TEXT_X_TOLERANCE_RATIO) or "").strip()
+                text = _pdf_reading_order(page)
             except Exception as e:  # pragma: no cover - malformed page
                 doc.pages.append(Page(n, UNREAD, note=f"the page could not be parsed: {e}"))
                 continue
@@ -1037,6 +1079,15 @@ def _extract_pdf(path: Path, doc: Document, deadline: float) -> Document:
                             doc.tables.append(t)
                 except Exception as e:  # pragma: no cover
                     doc.notes.append(f"table detection failed on page {n}: {e}")
+                if not any(table.page == n for table in doc.tables):
+                    for match in re.finditer(
+                        r"(?im)^\s*(table\s+(?:\d+|[IVX]+)\s*[:.\-]\s*[^\n]{0,160})",
+                        text,
+                    ):
+                        doc.unparsedTables.append({
+                            "page": n, "caption": match.group(1).strip(),
+                            "reason": "caption visible, but no reliable grid was extracted",
+                        })
                 _record_slow(doc, n, started)
                 continue
 
@@ -1619,7 +1670,15 @@ def summarise_for_context(document: Document) -> str:
                 "grid could not be read cleanly."
             )
     else:
-        lines.append("  No tables were found.")
+        lines.append("  No machine-readable table grids were extracted.")
+
+    if document.unparsedTables:
+        lines.append(
+            f"  {len(document.unparsedTables)} table caption(s) have no reliable "
+            "grid; their cells are unknown, not absent:"
+        )
+        for candidate in document.unparsedTables[:6]:
+            lines.append(f"    - page {candidate['page']}: {candidate['caption']}")
 
     for n in document.notes[:5]:
         lines.append(f"  note: {n}")
@@ -1673,6 +1732,8 @@ def read_document(path: str | Path, *, project_id: Optional[str] = None) -> dict
         # tables, so this plus the offsets above is a direct route to the
         # figures rather than a walk through the prose.
         "tablePages": sorted({t.page for t in doc.tables}),
+        "unparsedTablePages": sorted({t["page"] for t in doc.unparsedTables}),
+        "unparsedTables": list(doc.unparsedTables),
         "ok": doc.ok,
         "path": doc.path,
         "kind": doc.kind,

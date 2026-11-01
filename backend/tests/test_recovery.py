@@ -99,6 +99,26 @@ def test_a_transient_failure_stops_being_transient():
     assert "not transient" in r.note
 
 
+@pytest.mark.parametrize("tool", ["fetch_source", "fetch_api", "open_page", "read_page"])
+def test_dead_urls_do_not_disable_a_resource_tool(tool):
+    history = [
+        _failed(tool, {"url": f"https://example.org/missing-{index}.csv"},
+                ErrorClass.TERMINAL_PERMANENT.value, index)
+        for index in (1, 2)
+    ]
+    new_url = {"url": "https://example.org/working.csv"}
+    assert assess(tool, new_url, history).response is Response.PROCEED
+    assert assess(tool, {"url": "https://example.org/missing-1.csv"}, history).response is Response.REFUSE
+
+
+def test_resource_argument_failures_still_trigger_the_circling_guard():
+    history = [
+        _failed("fetch_source", {"url": f"bad-{index}"}, "InvalidArguments", index)
+        for index in (1, 2)
+    ]
+    assert assess("fetch_source", {"url": "bad-3"}, history).response is Response.REFUSE
+
+
 @pytest.mark.parametrize("kind", [
     ErrorClass.RETRYABLE_MODIFIED,
     ErrorClass.TERMINAL_PERMANENT,

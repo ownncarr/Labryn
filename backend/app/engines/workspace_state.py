@@ -529,6 +529,14 @@ def build(project_id: str, *, dataset_path: Optional[str] = None) -> str:
         + _finding_lines(project_id)
         + _graph_lines(project_id)
     )
+    try:
+        from app.engines import delivery_tasks
+
+        outstanding = delivery_tasks.open_brief(project_id)
+        if outstanding:
+            sections.append(outstanding)
+    except Exception:
+        logger.warning("open deliverables unavailable in workspace state", exc_info=True)
     if not sections:
         return ""
     return "\n".join([HEADER, *sections])

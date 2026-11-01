@@ -27,10 +27,11 @@ import difflib
 import logging
 import os
 import re
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any, Optional
 
 from app.config import settings
+from app.engines.extract import TEXT_SUFFIXES as DOCUMENT_TEXT_SUFFIXES
 
 logger = logging.getLogger("labrynn.workspace_tools")
 
@@ -39,7 +40,7 @@ logger = logging.getLogger("labrynn.workspace_tools")
 TEXT_SUFFIXES = {
     ".py", ".md", ".txt", ".json", ".jsonl", ".yaml", ".yml",
     ".csv", ".tsv", ".sql", ".log", ".ini", ".cfg", ".toml",
-}
+} | set(DOCUMENT_TEXT_SUFFIXES)
 
 # Per-read ceiling. Large files are truncated with an explicit marker rather than
 # silently cut — a silent truncation makes the agent reason about a file it only
@@ -165,6 +166,9 @@ def contained_path(root: str | Path, name: str) -> Path:
     text = str(name or "").strip()
     if not text:
         raise WorkspacePathError("an output name is required")
+    windows_name = PureWindowsPath(text)
+    if "://" in text or windows_name.drive or ".." in windows_name.parts:
+        raise WorkspacePathError(f"path {name!r} is not a relative output path")
     try:
         target = (base / text).resolve()
     except OSError as e:

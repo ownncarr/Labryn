@@ -2,6 +2,7 @@
 
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { Artefact, ClarifyQuestion, ResourceRef } from '@/lib/api';
+import type { TrainingProgress } from '@/lib/api';
 import { BACKEND } from '@/lib/api';
 import type { RunState } from '@/lib/run';
 import type { AgentPlan, ChatMessage, SourceCandidate, SystemStatus, Understanding } from '@/lib/api';
@@ -175,6 +176,7 @@ interface LabrynnContextType {
   /** The phase the harness last named on the live stream (`run_phase`), or
    *  null. Cleared on every step and at the end of the run. */
   runPhase: string | null;
+  trainingProgress: TrainingProgress | null;
   openFile: (file: OpenFile) => void;
   closeFile: (path: string) => void;
   showTranscript: () => void;
@@ -286,6 +288,7 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
   const [lastFrameAt, setLastFrameAt] = useState<number | null>(null);
   const [runStartedAt, setRunStartedAt] = useState<number | null>(null);
   const [runPhase, setRunPhase] = useState<string | null>(null);
+  const [trainingProgress, setTrainingProgress] = useState<TrainingProgress | null>(null);
   const runStateSeq = useRef(0);
 
   /** Open a file, or focus it if it is already open. Editors do not open the
@@ -603,6 +606,10 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
     streamedProject.current = null;
     attachedTo.current = null;
     setStreamStatus({ state: 'idle' });
+    setRunPhase(null);
+    setTrainingProgress(null);
+    setLastFrameAt(null);
+    setRunStartedAt(null);
     // The approval card, restored synchronously — before the transcript request
     // that may never answer. Candidates are persisted nowhere server-side, so
     // hanging their recovery off a successful message load meant a backend blip
@@ -937,6 +944,8 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
       setStreamStatus({ state: 'live' });
       setRunStartedAt(Date.now());
       setLastFrameAt(null);
+      setRunPhase(null);
+      setTrainingProgress(null);
     });
     const patch = (fn: (p: Project) => Project) =>
       setProjects((prev) => prev.map((p) => (p.id === target ? fn(p) : p)));
@@ -968,8 +977,10 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
     sseDisposer.current = connectWorkflowSSE(target, {
       onFrame: () => ifOpen(() => setLastFrameAt(Date.now())),
       onPhase: (phase) => ifOpen(() => setRunPhase(phase)),
+      onTrainingProgress: (progress) => ifOpen(() => setTrainingProgress(progress)),
       onStep: (step) => {
         ifOpen(() => setRunPhase(null));
+        ifOpen(() => setTrainingProgress(null));
         patch((p) => ({ ...p, steps: [...p.steps.filter((x) => x.id !== step.id), step] }));
       },
       onFinding: (finding) => {
@@ -995,6 +1006,7 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
         ifOpen(() => {
           setStreamStatus({ state: 'idle' });
           setRunPhase(null);
+          setTrainingProgress(null);
           // THE DELIVERABLE, where the eye is: the run card in the
           // conversation, read from /state the moment the run ends. The store
           // used to switch the rail to Brief; the Activity rail now shows the
@@ -1033,6 +1045,7 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
         // The RUN failed and said so. That is an answer, not a lost connection.
         streamedProject.current = null;
         ifOpen(() => setStreamStatus({ state: 'idle' }));
+        ifOpen(() => setTrainingProgress(null));
         stop(
           'The investigation stopped before it finished. ' +
             (err instanceof Error ? err.message : String(err ?? 'the harness reported an error'))
@@ -1043,6 +1056,7 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
         // stream, so the workspace must not keep claiming to be working.
         streamedProject.current = null;
         ifOpen(() => setStreamStatus({ state: 'lost', reason }));
+        ifOpen(() => setTrainingProgress(null));
         stop(
           `I lost contact with the run — ${reason}. Anything it had already ` +
             'reported is above. The run may still be finishing on the server: ' +
@@ -1401,6 +1415,11 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
    */
   const startAgentRun = async (planId: string | null) => {
     if (!activeProjectId) return;
+    setStreamStatus({ state: 'idle' });
+    setRunPhase(null);
+    setTrainingProgress(null);
+    setLastFrameAt(null);
+    setRunStartedAt(Date.now());
     setProjects((prev) =>
       prev.map((p) =>
         p.id === activeProjectId ? { ...p, status: 'analyzing', steps: [], findings: [] } : p
@@ -1691,7 +1710,7 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
         const resume = resumeAfterFetch.current;
         resumeAfterFetch.current = null;
         if (resume?.projectId === pid) {
-          await sendTurn(pid, resume.prompt);
+          await sendTurn(pid, result.resumePrompt || resume.prompt);
         }
       }
     } catch (e) {
@@ -2000,6 +2019,7 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
         lastFrameAt,
         runStartedAt,
         runPhase,
+        trainingProgress,
         offeredSources,
         approveSources,
         dismissOffered,

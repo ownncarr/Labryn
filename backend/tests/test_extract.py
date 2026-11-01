@@ -186,6 +186,22 @@ def test_a_digital_table_becomes_row_dicts(mixed, no_ocr):
     assert len(table.rows) == 3
 
 
+def test_unruled_table_caption_is_reported_without_inventing_cells(tmp_path, no_ocr):
+    paper = tmp_path / "unruled.pdf"
+    paper.write_bytes(_pdf([_text([
+        (60, 720, 12, "Table 2: Comparison of holdout accuracy"),
+        (60, 700, 10, "Estimator A achieved 82 percent accuracy on the held out rows."),
+        (60, 680, 10, "Estimator B achieved 79 percent accuracy on the held out rows."),
+        (60, 660, 10, "The methods were trained separately from the evaluation sample."),
+    ])]))
+    document = X.extract(paper)
+    assert document.ok
+    assert document.tables == []
+    assert document.unparsedTables[0]["page"] == 1
+    assert "Table 2" in document.unparsedTables[0]["caption"]
+    assert "cells are unknown" in X.summarise_for_context(document)
+
+
 # ---------------------------------------------------------------------------
 # 2. THE TRAP: a scanned page must never come back as a quietly empty page
 # ---------------------------------------------------------------------------
@@ -451,6 +467,51 @@ def test_a_document_with_no_table_produces_no_dataset(tmp_path, no_ocr):
     assert doc.pages[0].method == X.TEXT_LAYER
     assert doc.tables == []
     assert X.to_dataset(doc) is None
+
+
+def test_two_column_paper_is_read_down_each_column_before_crossing(tmp_path, no_ocr):
+    paper = tmp_path / "two_columns.pdf"
+    entries = [(60, 730, 14, "Research Findings Across Two Columns")]
+    for index in range(12):
+        height = 690 - 18 * index
+        entries.append((60, height, 10, f"Left section line {index} has evidence."))
+        entries.append((325, height, 10, f"Right section line {index} has methods."))
+    paper.write_bytes(_pdf([_text(entries)]))
+
+    document = X.extract(paper)
+    reading = document.pages[0].text
+
+    assert reading.startswith("Research Findings Across Two Columns")
+    assert reading.index("Left section line 11") < reading.index("Right section line 0")
+
+
+def test_single_column_page_keeps_its_original_order(tmp_path, no_ocr):
+    paper = tmp_path / "single_column.pdf"
+    entries = [(60, 710 - 18 * index, 10,
+                f"One continuous paragraph line {index} extends across the page.")
+               for index in range(12)]
+    paper.write_bytes(_pdf([_text(entries)]))
+
+    reading = X.extract(paper).pages[0].text
+
+    assert reading.index("paragraph line 0") < reading.index("paragraph line 11")
+
+
+def test_dataset_names_sidecar_is_a_readable_document(tmp_path, monkeypatch):
+    from app.engines import workspace_tools
+
+    monkeypatch.setattr(workspace_tools.settings, "WORKSPACE_ROOT", tmp_path)
+    project_id = "sidecar-test"
+    sidecar = workspace_tools.project_root(project_id) / "data" / "measurements.names"
+    sidecar.parent.mkdir(parents=True)
+    sidecar.write_text("Class: positive, negative\nFeatures: radius, texture\n")
+
+    document = X.read_document(sidecar, project_id=project_id)
+    inline = workspace_tools.read_file(project_id, "data/measurements.names")
+
+    assert document["ok"] is True
+    assert "Class: positive, negative" in document["summary"]
+    assert inline["readable_as_text"] is True
 
 
 def test_a_table_split_across_pages_is_merged_on_its_header(tmp_path, no_ocr):

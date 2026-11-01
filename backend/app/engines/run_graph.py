@@ -1329,6 +1329,18 @@ def versions_of(project_id: str, rel_path: str) -> list[dict[str, Any]]:
     return sorted(rows, key=lambda r: r.get("seq") or 0)
 
 
+def preserved_artifact_for_run(project_id: str, rel_path: str, run_id: str) -> Optional[Path]:
+    graph = store.load_run_graph(project_id)
+    matching: list[dict[str, Any]] = []
+    for version in versions_of(project_id, rel_path):
+        for step_id, _ in graph.neighbours(version["id"], kinds={PRODUCED_BY}):
+            step = graph.node(step_id)
+            if step and step.attrs.get("runId") == run_id:
+                matching.append(version)
+                break
+    return _preserved_path(matching[-1]) if matching else None
+
+
 # ---------------------------------------------------------------------------
 # THE REGISTRY'S THREE QUESTIONS
 #

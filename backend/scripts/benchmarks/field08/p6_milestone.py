@@ -26,8 +26,11 @@ import pathlib
 import sys
 
 sys.path.insert(0, os.getcwd())
+sys.path.insert(0, os.path.join(os.getcwd(), "scripts", "benchmarks"))
 sys.path.insert(0, os.path.join(os.getcwd(), "scripts", "benchmarks", "field06"))
 sys.path.insert(0, os.path.join(os.getcwd(), "scripts", "benchmarks", "field08"))
+
+from run_artifact import result_fields
 
 OUT_DIR = pathlib.Path("scripts/benchmarks/field08")
 
@@ -99,17 +102,13 @@ def case_integration(tag: str, variant: str = "") -> dict:
     ask = ASKS[variant]
     loop = AgentLoop(pid, max_steps=10, dataset_path=rel, save_pipeline=False)
     result = loop.run(ask)
-    gate = getattr(result, "gate", None) or {}
     rec = {
+        **result_fields(result),
         "case": "integration", "project": pid, "ask": ask, **env,
         "runStatus": getattr(result, "run_status", None),
         "stoppedReason": getattr(result, "stopped_reason", None),
         "stoppedDetail": str(getattr(result, "stopped_detail", "") or "")[:300],
         "tools": [getattr(s, "tool", "?") for s in (getattr(result, "steps", None) or [])],
-        "answer": str(getattr(result, "answer", "") or ""),
-        "gate": {k: gate.get(k) for k in
-                 ("safe", "certifiable", "vacuous", "claims_checked",
-                  "blocking_count", "summary")},
         # Written here so the cold reader does not have to guess which run.
         "runIdHint": getattr(result, "run_id", None),
     }
@@ -139,6 +138,7 @@ def _run_objective(tag: str, domain: dict, ask: str, *, stage_file: bool = True,
     loop = AgentLoop(pid, max_steps=6, dataset_path=rel, save_pipeline=False)
     result = loop.run(ask)
     return {
+        **result_fields(result),
         "case": case, "project": pid, "ask": ask, **env,
         "runStatus": getattr(result, "run_status", None),
         "stoppedReason": getattr(result, "stopped_reason", None),
@@ -146,7 +146,6 @@ def _run_objective(tag: str, domain: dict, ask: str, *, stage_file: bool = True,
         "tools": [getattr(s, "tool", "?") for s in (getattr(result, "steps", None) or [])],
         "stepInputs": [getattr(s, "inputs", None)
                        for s in (getattr(result, "steps", None) or [])],
-        "answer": str(getattr(result, "answer", "") or ""),
     }
 
 

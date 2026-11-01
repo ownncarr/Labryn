@@ -400,6 +400,30 @@ def _discriminators(branch: dict[str, Any]) -> dict[str, list]:
     return out
 
 
+def restore_unique_discriminator(data: Any, schema: dict[str, Any]) -> Any:
+    """Restore an omitted union selector only when one complete branch accepts it."""
+    if not isinstance(data, dict):
+        return data
+    branches = schema.get("anyOf") or schema.get("oneOf") or []
+    if not isinstance(branches, list):
+        return data
+    candidates: list[dict[str, Any]] = []
+    for branch in branches:
+        if not isinstance(branch, dict):
+            continue
+        selectors = _discriminators(branch)
+        if len(selectors) != 1:
+            continue
+        name, values = next(iter(selectors.items()))
+        if name in data:
+            continue
+        for value in values:
+            candidate = {**data, name: value}
+            if not validate(candidate, schema):
+                candidates.append(candidate)
+    return candidates[0] if len(candidates) == 1 else data
+
+
 def _discriminated_out(data: Any, branch: dict[str, Any]) -> bool:
     """Did this branch's own discriminator reject the data outright?
 

@@ -123,19 +123,24 @@ def _sql(dt: datetime) -> str:
     return dt.strftime("%Y-%m-%d %H:%M:%S")
 
 
+def _event_time() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S.%f")
+
+
 def _parse(value: Optional[str]) -> Optional[datetime]:
     if not value:
         return None
-    text = str(value).strip().replace("T", " ").replace("Z", "").split(".")[0]
+    text = str(value).strip().replace("T", " ").replace("Z", "")
     try:
-        return datetime.strptime(text, "%Y-%m-%d %H:%M:%S")
+        parsed = datetime.fromisoformat(text)
+        return parsed.astimezone(timezone.utc).replace(tzinfo=None) if parsed.tzinfo else parsed
     except ValueError:
         return None
 
 
 def _iso(value: Optional[str]) -> Optional[str]:
     dt = _parse(value)
-    return dt.strftime("%Y-%m-%dT%H:%M:%SZ") if dt else None
+    return dt.isoformat(timespec="microseconds" if dt.microsecond else "seconds") + "Z" if dt else None
 
 
 def _finite(value: Any) -> bool:
@@ -752,7 +757,7 @@ def note_project_deletion(conn, project_id: str) -> int:
     cur = conn.execute(
         f"UPDATE signal_inputs SET upstream_lost_at = ? WHERE upstream_lost_at IS NULL"
         f" AND upstream_id IN ({marks})",
-        (_sql(_now()), *[r["id"] for r in rows]),
+        (_event_time(), *[r["id"] for r in rows]),
     )
     return cur.rowcount or 0
 
@@ -1036,7 +1041,7 @@ def _insert_value(conn, signal_id: str, summary: dict[str, Any], spec: dict[str,
         (f"sv-{uuid.uuid4().hex[:10]}", signal_id, version,
          float(value) if numeric else None, None if numeric else str(value),
          conf["confidence"], conf["basis"], conf["evidenceCount"],
-         json.dumps(evidence, default=str), summary.get("runId"), _sql(_now())),
+         json.dumps(evidence, default=str), summary.get("runId"), _event_time()),
     )
 
 

@@ -91,7 +91,8 @@ NODE_KINDS = (
 KIND_CAPABILITIES: dict[str, frozenset[str]] = {
     KIND_SOURCE: frozenset({
         "dataset_profile",
-        "acquire_fetch_source", "acquire_open_page", "external_api_fetch",
+        "external_api_fetch",
+        "source_fetch", "document_read",
         # "a file, a URL, an API, a SEARCH" — the kind's own description, and
         # until now the search was the one it could not offer. `web_read_page`
         # brings in TEXT rather than rows, which is still material the pipeline
@@ -105,20 +106,11 @@ KIND_CAPABILITIES: dict[str, frozenset[str]] = {
         "knowledge_context",
     }),
     KIND_SHAPE: frozenset({"data_transform"}),
-    # THESE THREE ARE AGENT TOOL NAMES STANDING IN FOR CAPABILITIES THAT NOW
-    # EXIST, and the placeholder is left DELIBERATELY. Milestone 2 registered
-    # `leakage_screen`, `hypothesis_test` and `precedence_test`, so the
-    # PLANNED_REASONS sentences below ("not registered as a replayable
-    # capability yet") are no longer true. Correcting the names here makes a
-    # `relate` node runnable, which is a product decision with its own tests
-    # asserting the opposite (`test_a_relate_or_signal_node_still_blocks_a_run`,
-    # `test_an_unrunnable_capability_is_refused_at_design_time`). It belongs to
-    # whoever owns the design surface. Reported in `ledgers/BUILD_PROMOTE.md`.
     KIND_MEASURE: frozenset({
-        "dataset_profile", "investigation_rank_signals", "screen_leakage",
-        "test_hypothesis",
+        "dataset_profile", "investigation_rank_signals", "leakage_screen",
+        "hypothesis_test", "reproduction_check",
     }),
-    KIND_RELATE: frozenset({"test_precedence", "test_hypothesis"}),
+    KIND_RELATE: frozenset({"precedence_test", "hypothesis_test"}),
     KIND_MODEL: frozenset({"model_train", "model_score"}),
     KIND_COMPUTE: frozenset({"sandbox_execute_python"}),
     KIND_SIGNAL: frozenset({"signal_publish"}),
@@ -172,29 +164,7 @@ def _planned_capabilities() -> frozenset[str]:
 #: why removing the entry belongs in the same change as registering the
 #: capability rather than in a follow-up.
 #:
-#: FOUR OF THESE ARE NOW FALSE and are left in place on purpose; see the note
-#: on `KIND_MEASURE` above. Milestone 2 registered replayable capabilities for
-#: opening a page, hypothesis testing, precedence testing and leakage
-#: screening -- under the ids `page_open`, `hypothesis_test`,
-#: `precedence_test` and `leakage_screen`, which are not the placeholder names
-#: below. Retiring them is a product change to the design surface, not part of
-#: the promotion.
-PLANNED_REASONS: dict[str, str] = {
-    "acquire_fetch_source": "downloading inside a replay is not wired as a capability yet",
-    "acquire_open_page": "reading a page inside a replay is not wired as a capability yet",
-    "test_precedence": (
-        "lead-lag testing exists as an agent tool but is not registered as a "
-        "replayable capability, so it cannot yet run unattended inside a pipeline"
-    ),
-    "test_hypothesis": (
-        "hypothesis testing exists as an agent tool but is not registered as a "
-        "replayable capability yet"
-    ),
-    "screen_leakage": (
-        "leakage screening exists as an agent tool but is not registered as a "
-        "replayable capability yet"
-    ),
-}
+PLANNED_REASONS: dict[str, str] = {}
 
 #: A node kind that must not be the entry point. A pipeline whose first node is
 #: a model has no data: the failure is worth naming at design time, when the

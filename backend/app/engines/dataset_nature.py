@@ -487,11 +487,11 @@ def _describe(path: Path, sha256: str) -> DatasetNature:
 
 
 @lru_cache(maxsize=32)
-def _nature_cached(resolved_path: str, sha256: str) -> DatasetNature:
+def _nature_cached(resolved_path: str, sha256: str, sidecar_sha256: str = "") -> DatasetNature:
     """THE cache, keyed on the file's CONTENT.
 
-    sha256 is in the key so that a rewritten file cannot be described by the
-    nature of its predecessor - the one failure mode a derived verdict has.
+    Both the data and a same-stem schema sidecar contribute to the key, so
+    changing a declared target or exclusion cannot reuse an old verdict.
     """
     return _describe(Path(resolved_path), sha256)
 
@@ -516,7 +516,12 @@ def describe(file_path: str | Path) -> DatasetNature:
     path = Path(file_path)
     try:
         resolved = str(path.resolve())
-        return _nature_cached(resolved, sha256_file(resolved))
+        sidecar = path.with_suffix(".names")
+        sidecar_digest = (
+            sha256_file(sidecar) if sidecar.is_file() and sidecar.stat().st_size <= 256_000
+            else ""
+        )
+        return _nature_cached(resolved, sha256_file(resolved), sidecar_digest)
     except OSError as e:
         return _unread(path.name, f"{type(e).__name__}: {e}")
 

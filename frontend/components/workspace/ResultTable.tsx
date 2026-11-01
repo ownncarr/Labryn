@@ -115,8 +115,8 @@ export const ResultTable: React.FC<{ data?: ResultTableData | null; className?: 
         )}
       </div>
 
-      <div className="overflow-x-auto">
-        <table className="w-full border-collapse">
+      <div className="min-w-0 overflow-x-hidden">
+        <table className="responsive-result-table w-full table-fixed border-collapse" data-stacked={data.columns.length > 5}>
           <thead>
             <tr>
               {data.columns.map((c) => (
@@ -151,7 +151,7 @@ export const ResultTable: React.FC<{ data?: ResultTableData | null; className?: 
                     // of its own track.
                     const pct = n === null ? 0 : Math.min((Math.abs(n) / max) * 50, 50);
                     return (
-                      <td key={c.key} className="w-2/5 px-3 py-1">
+                      <td key={c.key} data-label={c.label} className="w-2/5 px-3 py-1">
                         {n !== null && (
                           <div className="bar">
                             <div
@@ -170,6 +170,7 @@ export const ResultTable: React.FC<{ data?: ResultTableData | null; className?: 
                   return (
                     <td
                       key={c.key}
+                      data-label={c.label}
                       className={`px-3 py-1 ${align === 'right' ? 'text-right' : 'text-left'} ${
                         c.kind === 'text'
                           ? 'font-mono t-xs text-[var(--text-primary)]'

@@ -187,6 +187,7 @@ const EVENTS = [
     onActionOptions: record,
     onSynthesis: record,
     onResearchState: record,
+    onTrainingProgress: record,
     onError: record,
   });
   const sock = opened[before];
@@ -201,6 +202,7 @@ const EVENTS = [
       researchProgramState: dirty,
       actionOptions: [dirty],
       models: [dirty],
+      trainingProgress: { phase: 'candidate_started', candidate: DIRTY, note: DIRTY },
       message: DIRTY,
       ...dirty,
     });
@@ -210,6 +212,29 @@ const EVENTS = [
     assert.ok(!delivered.includes(bad), `\`${bad}\` reached a callback`);
   }
   assert.ok(seen.length >= 6, 'the parametrised sweep dispatched nothing at all');
+}
+
+{
+  const before = opened.length;
+  const seen: unknown[] = [];
+  const dispose = connectWorkflowSSE('training-progress', {
+    onTrainingProgress: (progress) => seen.push(progress),
+  });
+  const sock = opened[before];
+  sock.emit('training_progress', { trainingProgress: { candidate: 'Baseline' } });
+  assert.equal(seen.length, 0, 'a progress frame without a phase was accepted');
+  sock.emit('training_progress', {
+    trainingProgress: {
+      phase: 'candidate_started', candidate: 'Baseline', candidateIndex: 1,
+      candidateCount: 4, folds: 5,
+    },
+  });
+  assert.deepEqual(seen, [{
+    phase: 'candidate_started', candidate: 'Baseline', candidateIndex: 1,
+    candidateCount: 4, folds: 5, iteration: undefined,
+    iterationTotal: undefined, status: undefined,
+  }]);
+  dispose();
 }
 
 // --- 5. the table above must not fall behind the dispatcher ---------------

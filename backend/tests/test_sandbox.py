@@ -96,6 +96,15 @@ def test_artifacts_report_only_this_runs_plots(temp_workspace):
     assert not any("a.png" in p for p in second.artifacts), "leaked prior run's artifact"
 
 
+def test_overwritten_plot_is_reported_again(temp_workspace):
+    sandbox = ExecutionSandbox(temp_workspace)
+    first = sandbox.execute_python("open('plots/chart.png', 'wb').write(b'first')")
+    second = sandbox.execute_python("open('plots/chart.png', 'wb').write(b'other')")
+    assert first.success and second.success
+    assert first.artifacts == ["plots/chart.png"]
+    assert second.artifacts == ["plots/chart.png"]
+
+
 def test_unicode_stdout_survives(temp_workspace):
     """Windows cp1252 would otherwise kill the child on non-ASCII output."""
     res = ExecutionSandbox(temp_workspace).execute_python("print('h\\u00e9llo \\u2713')")

@@ -1,4 +1,4 @@
-"""Reproducing a paper means running ITS METHOD, not reverse-engineering its numbers.
+"""Compare registered paper figures without confusing agreement with reproduction.
 
 THE DEFECT THIS EXISTS FOR, measured across five papers. Labrynn read a paper,
 found the dataset, and computed whatever statistics it could get out of that
@@ -41,14 +41,12 @@ intention:
 
   4. A BASELINE IS PART OF THE CLAIM when the paper's contribution is an
      improvement. "Our method reaches 84.47% where C4.5 reaches 81.91%" is TWO
-     claims, and reproducing only the flattering one establishes nothing -- an
-     implementation that is accidentally better than the paper's baseline
-     reproduces the headline and refutes the finding. Both are adjudicated, and
-     the improvement is checked against the pair.
+     claims. Matching only the flattering number establishes nothing about the
+     claimed improvement, so the engine compares both registered figures.
 
-Three-valued throughout, as everywhere else in this codebase: reproduced, not
-reproduced, and could-not-be-attempted are different facts and collapsing them
-is how "we did not check" comes to read as "it is fine".
+Figure agreement, figure disagreement, and could-not-be-attempted remain
+distinct. None certifies that the implementation matches the paper's method,
+population or evaluation split; those require separate evidence.
 """
 from __future__ import annotations
 
@@ -69,15 +67,37 @@ logger = logging.getLogger("labrynn.reproduce")
 PROTOCOL_FILE = "reproduction.labrynn"
 
 
-class Verdict(str, Enum):
-    """What happened to one claimed figure. Four, and none of them collapse."""
+def source_documents(project_id: str) -> list[str]:
+    from app.engines.extract import PDF_SUFFIXES, DOCX_SUFFIXES, TEXT_SUFFIXES
+    from app.engines import workspace_tools as wt
 
-    #: The paper's method was implemented and produced the paper's figure,
-    #: within the tolerance registered before the run.
-    REPRODUCED = "reproduced"
-    #: Implemented, ran, and produced something else. The delta is reported:
-    #: this is a measurement of disagreement, not an error.
-    NOT_REPRODUCED = "not_reproduced"
+    root = wt.project_root_if_exists(project_id)
+    if root is None:
+        return []
+    locations = [root]
+    source_dir = root / "data"
+    if source_dir.is_dir():
+        locations.append(source_dir)
+    document_suffixes = PDF_SUFFIXES + DOCX_SUFFIXES + TEXT_SUFFIXES
+    return sorted(
+        str(document.relative_to(root))
+        for location in locations
+        for document in location.iterdir()
+        if document.is_file()
+        and document.resolve().is_relative_to(root)
+        and document.suffix.lower() in document_suffixes
+    )
+
+
+class Verdict(str, Enum):
+    """What happened to one claimed figure, without collapsing distinct failures."""
+
+    #: A recorded value matches the paper's figure within the registered tolerance.
+    #: Method equivalence is not established by this numeric comparison.
+    FIGURE_MATCH = "figure_match"
+    #: A recorded value differs from the paper's figure. The method may differ too.
+    FIGURE_MISMATCH = "figure_mismatch"
+    DERIVATION_UNVERIFIED = "derivation_unverified"
     #: The paper does not state its method in enough detail to implement.
     #: A FINDING ABOUT THE PAPER. Never a synonym for "we failed".
     UNDERSPECIFIED = "underspecified"
@@ -226,6 +246,10 @@ class Claim:
     #: The step this claim was registered at. Pre-registration is only a
     #: property if the ordering is recorded.
     registered_at_step: Optional[int] = None
+    source_document: str = ""
+    source_sha256: str = ""
+    figure_quote: str = ""
+    method_quote: str = ""
 
     def __post_init__(self) -> None:
         """No tolerance given means THE FIGURE'S OWN PRECISION, not zero.
@@ -262,6 +286,10 @@ class Claim:
             "unit": self.unit, "source": self.source, "beats": self.beats,
             "parts": list(self.parts),
             "registeredAtStep": self.registered_at_step,
+            "sourceDocument": self.source_document,
+            "sourceSha256": self.source_sha256,
+            "figureQuote": self.figure_quote,
+            "methodQuote": self.method_quote,
         }
 
     @classmethod
@@ -277,7 +305,69 @@ class Claim:
             beats=str(data.get("beats") or ""),
             parts=tuple(str(x) for x in (data.get("parts") or [])),
             registered_at_step=data.get("registeredAtStep"),
+            source_document=str(data.get("sourceDocument") or ""),
+            source_sha256=str(data.get("sourceSha256") or ""),
+            figure_quote=str(data.get("figureQuote") or ""),
+            method_quote=str(data.get("methodQuote") or ""),
         )
+
+
+def attest_claim_sources(project_id: str, claims: list[Claim]) -> dict[str, str]:
+    """Check quoted paper evidence against the same immutable file on every run."""
+    from app.engines import extract, method_audit, workspace_tools as wt
+
+    results: dict[str, str] = {}
+    documents: dict[str, tuple[str, str, bool]] = {}
+    for claim in claims:
+        if not claim.source_document:
+            results[claim.id] = "unverified: no paper document and source quotes"
+            continue
+        if not (claim.figure_quote.strip() and claim.method_quote.strip()):
+            results[claim.id] = "invalid: both figureQuote and methodQuote are required"
+            continue
+        if re.fullmatch(r"[0-9a-fA-F]{64}", claim.source_sha256) is None:
+            results[claim.id] = "invalid: paper digest is missing or malformed"
+            continue
+        try:
+            path = wt.resolve_in_project(project_id, claim.source_document)
+            if claim.source_document not in documents:
+                before = method_audit._sha256_file(path)
+                document = extract.extract(path, project_id=project_id)
+                after = method_audit._sha256_file(path)
+                documents[claim.source_document] = (
+                    after, method_audit._normal(document.text),
+                    bool(
+                        document.ok and not document.truncated
+                        and document.confidence >= extract.LOW_CONFIDENCE
+                        and before == after
+                    ),
+                )
+            digest, text, readable = documents[claim.source_document]
+        except (OSError, ValueError, wt.WorkspacePathError) as error:
+            results[claim.id] = f"invalid: paper unavailable ({error})"
+            continue
+        if not readable:
+            results[claim.id] = "invalid: paper extraction incomplete, low-confidence, or file changed during reading"
+        elif claim.source_sha256 and digest != claim.source_sha256.lower():
+            results[claim.id] = "invalid: paper changed since claim registration"
+        elif method_audit._normal(claim.figure_quote) not in text:
+            results[claim.id] = "invalid: figure quote is absent from paper"
+        elif method_audit._normal(claim.method_quote) not in text:
+            results[claim.id] = "invalid: method quote is absent from paper"
+        elif not any(
+            math.isclose(
+                float(match.group().replace("−", "-").replace(",", "")), claim.claimed,
+                rel_tol=1e-12, abs_tol=1e-12,
+            )
+            for match in re.finditer(
+                r"(?<![\w.])[-+−]?(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?(?![\w.])",
+                claim.figure_quote,
+            )
+        ):
+            results[claim.id] = "invalid: claimed figure is absent from figure quote"
+        else:
+            results[claim.id] = "attested"
+    return results
 
 
 @dataclass(frozen=True)
@@ -329,14 +419,14 @@ def adjudicate(claim: Claim, computed: Optional[float]) -> Attempt:
     # 0.005 is acceptable.
     if delta <= claim.tolerance:
         return Attempt(
-            claim.id, Verdict.REPRODUCED, computed,
-            f"the paper's method produced {computed:g} against the claimed "
+            claim.id, Verdict.FIGURE_MATCH, computed,
+            f"the recorded computation produced {computed:g} against the claimed "
             f"{claim.claimed:g} — within the {claim.tolerance:g} registered "
             f"before the run"
         )
     return Attempt(
-        claim.id, Verdict.NOT_REPRODUCED, computed,
-        f"the paper's method produced {computed:g} against the claimed "
+        claim.id, Verdict.FIGURE_MISMATCH, computed,
+        f"the recorded computation produced {computed:g} against the claimed "
         f"{claim.claimed:g} — off by {delta:g}, where {claim.tolerance:g} was "
         f"registered as acceptable before the run"
     )
@@ -657,16 +747,16 @@ def from_artifact(claim: "Claim", computed: Optional[float], artifact: str) -> "
             "anyone",
         )
     inner = adjudicate(claim, computed)
-    if inner.verdict is Verdict.REPRODUCED:
+    if inner.verdict is Verdict.FIGURE_MATCH:
         return Attempt(
             claim.id, Verdict.ARTIFACT_CONFIRMED, computed,
             inner.detail + ", evaluated on the authors' published artifact ("
             + artifact.strip() + "). The TRAINING was not re-run, so the "
             "paper's method is unverified -- only its reported figure is.",
         )
-    if inner.verdict is Verdict.NOT_REPRODUCED:
+    if inner.verdict is Verdict.FIGURE_MISMATCH:
         return Attempt(
-            claim.id, Verdict.NOT_REPRODUCED, computed,
+            claim.id, Verdict.FIGURE_MISMATCH, computed,
             inner.detail + ", using the authors' OWN published artifact ("
             + artifact.strip() + "). Their model on their data does not give "
             "their stated figure, which is a stronger disagreement than a "
@@ -714,11 +804,11 @@ class Protocol:
         theirs = self.attempts.get(other.id)
         if not mine or not theirs:
             return "not adjudicated yet"
-        if mine.verdict is not Verdict.REPRODUCED or theirs.verdict is not Verdict.REPRODUCED:
+        if mine.verdict is not Verdict.FIGURE_MATCH or theirs.verdict is not Verdict.FIGURE_MATCH:
             return (
                 f"the improvement over {other.quantity!r} is UNVERIFIED: "
-                f"{'the new figure' if mine.verdict is not Verdict.REPRODUCED else 'the baseline'} "
-                "did not reproduce, and an improvement is a comparison between "
+                f"{'the new figure' if mine.verdict is not Verdict.FIGURE_MATCH else 'the baseline'} "
+                "did not match, and an improvement is a comparison between "
                 "two numbers — if either is wrong the difference is not evidence "
                 "of anything"
             )
@@ -734,25 +824,27 @@ class Protocol:
         if actual_gap == 0:
             return (
                 f"THE IMPROVEMENT VANISHES: the paper claims {claim.quantity!r} "
-                f"beats {other.quantity!r} by {claimed_gap:g}, and the paper's own "
-                f"method run here separates them by nothing at all — both figures "
-                f"reproduced, and the difference between them did not"
+                f"beats {other.quantity!r} by {claimed_gap:g}, and the recorded "
+                f"values separate them by nothing at all — both figures "
+                f"matched, but method equivalence was not checked"
             )
         if (claimed_gap > 0) != (actual_gap > 0):
             return (
                 f"THE IMPROVEMENT REVERSES: the paper claims {claim.quantity!r} "
-                f"beats {other.quantity!r} by {claimed_gap:g}, and the paper's "
-                f"own method run here gives {actual_gap:g} — the opposite sign"
+                f"beats {other.quantity!r} by {claimed_gap:g}, and the recorded "
+                f"values give {actual_gap:g} — the opposite sign; method equivalence "
+                "was not checked"
             )
         return (
-            f"the improvement holds: claimed {claimed_gap:g}, reproduced "
-            f"{actual_gap:g}"
+            f"the numeric improvement holds: claimed {claimed_gap:g}, measured "
+            f"{actual_gap:g}; method equivalence was not checked"
         )
 
     # ------------------------------------------------------------------
     def to_dict(self) -> dict[str, Any]:
         return {
             "labrynn": 1, "kind": "reproduction",
+            "methodVerified": False,
             "claims": [c.to_dict() for c in self.claims],
             "attempts": {k: v.to_dict() for k, v in self.attempts.items()},
         }
@@ -764,9 +856,13 @@ class Protocol:
             try:
                 out.attempts[key] = Attempt(
                     claim_id=str(raw.get("claimId") or key),
-                    verdict=Verdict(str(raw.get("verdict"))),
+                    verdict=Verdict({"reproduced": "figure_match",
+                                     "not_reproduced": "figure_mismatch"}.get(
+                                         str(raw.get("verdict")), str(raw.get("verdict")))),
                     computed=raw.get("computed"),
-                    detail=str(raw.get("detail") or ""),
+                    detail=str(raw.get("detail") or "").replace(
+                        "the paper's method produced", "the recorded computation produced"
+                    ),
                 )
             except Exception:  # pragma: no cover - unknown verdict in an old file
                 continue
@@ -891,9 +987,10 @@ def report(protocol: Protocol) -> str:
     # refutation buried under twenty confirmations is how the 330-against-324
     # row survived being read.
     order = {
-        Verdict.NOT_REPRODUCED: 0, Verdict.UNDERSPECIFIED: 1,
-        Verdict.INFEASIBLE: 2, Verdict.NOT_ATTEMPTED: 3,
-        Verdict.ARTIFACT_CONFIRMED: 4, Verdict.REPRODUCED: 5,
+        Verdict.FIGURE_MISMATCH: 0, Verdict.DERIVATION_UNVERIFIED: 1,
+        Verdict.UNDERSPECIFIED: 2, Verdict.INFEASIBLE: 3,
+        Verdict.NOT_ATTEMPTED: 4, Verdict.ARTIFACT_CONFIRMED: 5,
+        Verdict.FIGURE_MATCH: 6,
     }
     rows = sorted(
         protocol.claims,
@@ -907,12 +1004,17 @@ def report(protocol: Protocol) -> str:
         counts[key] = counts.get(key, 0) + 1
 
     lines = [
-        "REPRODUCTION OF THE PAPER'S OWN METHOD",
+        "PAPER CLAIM COMPARISON",
         "  " + ", ".join(f"{v} {k.replace('_', ' ')}" for k, v in sorted(counts.items())),
         "",
-        "Every verdict below was computed by the harness from the value the run "
-        "measured and the tolerance registered BEFORE it ran. None of them is a "
-        "judgement the analysis wrote about itself.",
+        "Figure matches and mismatches below were computed by the harness from a "
+        "recorded value, a claim, and a tolerance registered before computation. "
+        "A derivation-unverified verdict means the individual figure did not show "
+        "dependence on the source data under replay. This numeric "
+        "check does not independently "
+        "verify that the implementation used the paper's method, data population, "
+        "or evaluation split; inspect the recorded procedure before treating a match "
+        "as an exact reproduction.",
         "",
     ]
     for claim in rows:
@@ -922,6 +1024,13 @@ def report(protocol: Protocol) -> str:
             + (f" ({claim.source})" if claim.source else "")
         )
         lines.append(f"      {got.detail}")
+        lines.append(
+            "      paper source: "
+            + (f"quote-attested at registration ({claim.source_document}, SHA-256 {claim.source_sha256})"
+               if claim.source_document and claim.source_sha256
+               and claim.figure_quote and claim.method_quote
+               else "unverified; the registered figure and procedure were not checked against paper text")
+        )
         if not claim.implementable:
             lines.append(
                 "      the paper's stated method for it: "

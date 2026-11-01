@@ -368,6 +368,20 @@ def test_an_unresolvable_read_forfeits_the_regeneration_exemption(project, temp_
         )
 
 
+def test_sandbox_dataset_path_is_a_bound_read_not_an_unknown_read():
+    scan = _scan_code("import pandas as pd\n"
+                      "frame = pd.read_csv(DATASET_PATH)\n")
+    assert not scan.unknown_read
+    assert scan.reads == {"${dataset}"}
+
+
+def test_reassigning_sandbox_dataset_path_remains_unknown():
+    scan = _scan_code("import pandas as pd\n"
+                      "DATASET_PATH = choose_previous_file()\n"
+                      "frame = pd.read_csv(DATASET_PATH)\n")
+    assert scan.unknown_read
+
+
 # ======================================================================
 # The stale-read guard was a SUFFIX ALLOWLIST
 # ======================================================================
@@ -692,8 +706,8 @@ def test_writing_predictions_requires_naming_the_workspace(client, temp_workspac
                  {"datasetPath": "data/score.csv", "outputPath": "data/preds.csv",
                   "projectId": "some-other-project"}):
         response = client.post(f"/api/saved-models/{model_id}/score", json=body)
-        assert response.status_code == 403, response.text
-        assert "projectId" in response.json()["detail"]
+        assert response.status_code == 409, response.text
+        assert "saved pipelines" in response.json()["detail"]
     assert not (temp_workspace / "projowner" / "data" / "preds.csv").exists()
 
 

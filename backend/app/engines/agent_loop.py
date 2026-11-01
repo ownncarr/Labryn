@@ -58,13 +58,14 @@ import time
 import uuid
 from concurrent import futures
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from collections.abc import Mapping
 from typing import Any, Callable, Collection, Iterable, Optional
 
 from app.engines import recovery as _recovery
 from app.engines import replay as _replay
 from app.engines import step_budget as _budget
+from app.engines.adjudicate import EffectMeasure
 from app.engines.graph_recorder import GraphRecorder
 from app.engines.antihallucination import (
     AntiHallucinationEngine, ClaimKind, Evidence, EvidenceKind, text_carries,
@@ -114,7 +115,7 @@ MAX_OBSERVATION_CHARS = 6_000
 
 _LOCAL_INSTRUCTION_DOC_RE = re.compile(
     r"(?:^|[/_. -])(?:protocol|brief|instructions?|readme|requirements?|spec|"
-    r"methods?|task|question|notes?)(?:$|[/_. -])",
+    r"methods?|task|question)(?:$|[/_. -])",
     re.IGNORECASE,
 )
 _LOCAL_INSTRUCTION_HINT_RE = re.compile(
@@ -2181,14 +2182,15 @@ ACTION_SCHEMA: dict[str, Any] = {
             "type": "string",
             "description": (
                 "design_pipeline action: show | add_node | connect | relate | "
-                "record_verdict | remove_node | set_objective | promote | credentials."
+                "record_verdict | remove_node | set_objective | promote | schedule | credentials."
             ),
         },
         "kind": {
             "type": "string",
             "description": (
                 "Node kind for design_pipeline add_node: source (bring data in) | "
-                "shape | measure | relate | model | compute | signal."
+                "shape | measure | relate | model | compute | signal. "
+                "web_search: dataset | document."
             ),
         },
         "title": {"type": "string", "description": "Human title for a pipeline node."},
@@ -2281,6 +2283,9 @@ ACTION_SCHEMA: dict[str, Any] = {
                     "tolerance": {"type": "number"},
                     "unit": {"type": "string"},
                     "source": {"type": "string"},
+                    "sourceDocument": {"type": "string"},
+                    "figureQuote": {"type": "string"},
+                    "methodQuote": {"type": "string"},
                     "beats": {"type": "string"},
                     "parts": {"type": "array", "items": {"type": "string"}},
                 },
@@ -2295,6 +2300,8 @@ ACTION_SCHEMA: dict[str, Any] = {
                 "range checks (%, proportion, accuracy, p_value, correlation, "
                 "count). `parts` names the claim ids that must sum to this one. "
                 "`beats` names the baseline this figure is claimed to beat."
+                " `sourceDocument`, `figureQuote`, and `methodQuote` bind the claim "
+                "to exact paper text; without them the paper source is unverified."
             ),
         },
         "values_path": {
@@ -2302,7 +2309,7 @@ ACTION_SCHEMA: dict[str, Any] = {
             "description": (
                 "For reproduce: a file mapping claim id to the value you measured — "
                 "a CSV with an id column and a value column, or JSON {id: value}. "
-                "PREFER THIS TO INLINE `results`: a reproduction whose figures are "
+                "Use this for measured figures: a reproduction whose figures are "
                 "literals in the call cannot be replayed, because a saved pipeline "
                 "would re-adjudicate THIS run's numbers next month and report them "
                 "as reproduced without measuring anything. Submitted this way the "
@@ -2389,6 +2396,11 @@ ACTION_SCHEMA: dict[str, Any] = {
                 "reports why each other family was declined. The accepted values "
                 "are published on the model_train capability's own input_schema."
             ),
+        },
+        "task": {
+            "type": "string",
+            "enum": ["auto", "regression"],
+            "description": "train_model only: use regression for a numeric score even if its values repeat.",
         },
         "target": {"type": "string", "description": "Target column."},
         # EVERY array property needs `items`. Google's function-declaration
@@ -2495,20 +2507,16 @@ ACTION_SCHEMA: dict[str, Any] = {
             "type": "string",
             "enum": ["positive", "negative", "nonzero", "null"],
             "description": (
-                "For record_hypothesis: which way you say the effect goes. 'positive' means "
-                "OR > 1 / coefficient > 0 / r > 0. A measured sign opposite this REFUTES the "
-                "hypothesis, and the harness says so whatever the narrative says."
+                "For record_hypothesis: predicted sign. Positive means OR > 1, "
+                "coefficient > 0, or r > 0; the opposite sign refutes it."
             ),
         },
         "effect_measure": {
             "type": "string",
-            "enum": ["odds_ratio", "coefficient", "correlation", "mean_difference",
-                     "group_difference", "auc", "unspecified"],
+            "enum": [measure.value for measure in EffectMeasure],
             "description": (
-                "For record_hypothesis: WHAT KIND OF NUMBER the claim is about. A falsifier "
-                "phrased in odds ratios cannot be evaluated by a Pearson r; declaring the "
-                "measure is what lets the harness report TEST_MISMATCH instead of a "
-                "confident answer to a question nobody asked."
+                "For record_hypothesis: the effect being tested, not a predictive "
+                "model metric. The test must measure the same kind."
             ),
         },
         "falsifier": {
@@ -2687,17 +2695,14 @@ SYSTEM_RULES = [
     "(re-estimate inside every level and compare the signs). If a crude association "
     "could be a tier artefact, control for the tier and stratify by it — the harness "
     "returns an explicit reversal verdict, and that verdict is the finding.",
-    "Prefer effect size over significance. With 500 rows almost nothing is significant; "
-    "with 5,000,000 almost everything is. Report the magnitude and say whether it matters "
-    "practically, not just statistically.",
+    "Report effect size and practical relevance, not only p-values: large samples "
+    "can make trivial effects significant, while small studies miss real effects.",
     # Relationship thinking. `map_relationships` shipped as a tool and nothing
     # in HOW TO THINK said what it is FOR, so the prompt offered a capability
     # with no question attached to it — the exact shape that produces a tool
     # called zero times in 183 steps.
-    "Ask what drives what, not only what correlates with what. map_relationships(path) scores "
-    "every pair in the file in ONE call and marks which associations survive a third column "
-    "being held fixed — usually a better opening than guessing a pair, and the edges it kills "
-    "are tests you no longer have to run.",
+    "Ask what drives what, not just what correlates. map_relationships(path) scores "
+    "all pairs and checks whether each association survives conditioning on a third column.",
     "An association that disappears under conditioning is a RESULT, not a dead end: it says the "
     "third variable is doing the work. Report it as a finding.",
     "Be curious beyond the literal question. If the user asks what predicts an outcome and "
@@ -2967,10 +2972,13 @@ SYSTEM_RULES = [
     "a parser in run_python, which would hand you a number with no indication it might be "
     "an OCR misread. A data dictionary is usually one of these, and it is what tells you "
     "what a column MEANS — which is the half `screen_leakage` cannot see",
-    "  fetch_api(url)                — GET one https URL the USER gave you and store the "
+    "  fetch_api(url)                — GET one https URL the user supplied or a "
+    "recorded search result returned and store the "
     "response with its provenance (url, fetch time, sha256, the licence the platform "
-    "declared). It stores bytes; it does not parse them, so profile the file before citing "
-    "anything. A URL you remembered rather than were given is a guess: ask for it. An "
+    "declared). It stores bytes; it does not parse them. Read a paper with "
+    "read_document(path), or profile a dataset with profile_dataset(path), before "
+    "citing anything. A URL recalled from memory instead of recorded evidence is a guess: "
+    "search for it or ask for it. An "
     "authenticated endpoint belongs in a pipeline SOURCE NODE, where the key is a "
     "${NAME} reference the run resolves — you never see a key. THE RIGHT CHOICE the "
     "moment this workspace holds a credential: the platform behind that name is already "
@@ -2983,7 +2991,8 @@ SYSTEM_RULES = [
     "definition, a paper, a regulator's guidance) and get back titles, urls and snippets. "
     + _SNIPPET_NOTE +
     " An empty result list means the index had nothing, which is a fact "
-    "about the index and not about the world",
+    "about the index and not about the world. kind=dataset or kind=document "
+    "instead discovers public source candidates; fetch and inspect before citing",
     "  read_page(url)                — read one https page or PDF and get its TEXT, its "
     "provenance (url, fetch time, sha256, the licence the publisher declared) and its DOI "
     "or arXiv id when it carries one. A PDF is read by its text layer where it has one and "
@@ -3021,6 +3030,12 @@ SYSTEM_RULES = [
     "THE RIGHT CHOICE when the answer has to happen AGAIN — next month, on next month's "
     "file, unattended. A pipeline holds no absolute paths, so it rebinds to a new dataset; "
     "an analysis written in run_python is a one-off that nobody can re-run without you",
+    "  After promoting, action=schedule puts an existing saved pipeline "
+    "on the due clock. Supply args as {column,value} pairs for pipeline_id, "
+    "interval_sec, output_step, output_key and optional dataset_path. The output "
+    "must be a real measured result; the scheduler refuses an unmeasurable step. "
+    "A 15-minute refresh checks for new source data; it cannot create 15-minute "
+    "observations from a monthly publisher",
     "  search_files(regex, glob)     — regex-search file CONTENTS across the workspace, "
     "returning path + line number per hit. Use this to FIND the file that has the column "
     "or value you need; do not read_file your way through a directory to look for it, and "
@@ -3166,7 +3181,8 @@ SYSTEM_RULES = [
     "`infeasible` with the reason; the authors' own published weights evaluated "
     "instead are `artifact_confirmed`. Submit the figures as values_path=<file> "
     "rather than inline: only that form survives into a re-runnable pipeline, "
-    "because a replay must re-read what it just computed",
+    "because a replay must re-read what it just computed. For source-attested "
+    "claims include sourceDocument, figureQuote, and methodQuote",
     "  summarise(answer)             — the same thing as finish(answer), under the name "
     "the plan uses for its last step. There is no reason to prefer it: call finish",
     # THE SIGNATURE IS WHAT GIVES THIS TOOL ITS PROPERTIES. `_property_owners`
@@ -3599,9 +3615,8 @@ def specification_of(tool: str) -> str:
 #: them now (see `_ALWAYS_PRECISE`). Saying it shorter is also what pays for
 #: that: −46 tokens here against the branch's +39, on 56 of slack.
 _ONE_LINE_NOTE = (
-    "  (One-line tools are callable — the line IS the signature, so send those "
-    "arguments. It omits only when to use one; the harness supplies that if a "
-    "call fails.)"
+    "  (One-line tools are callable; send the arguments in their signature. "
+    "The harness supplies guidance on failure.)"
 )
 
 
@@ -3933,6 +3948,24 @@ def _relative_to_workspace(project_id: str, absolute: Any) -> str:
         return Path(str(absolute)).name
 
 
+def _replayed_output_content(project_id: str, path: Any) -> str:
+    name = pathlib.Path(str(path)).name
+    try:
+        root = wt.resolve_in_project(project_id, ".").resolve()
+        candidate = pathlib.Path(str(path)).resolve()
+        candidate.relative_to(root)
+        with candidate.open("rb") as output:
+            content = output.read(MAX_OBSERVATION_CHARS + 1)
+        if b"\x00" in content:
+            return name
+        decoded = content[:MAX_OBSERVATION_CHARS].decode("utf-8")
+        if len(content) > MAX_OBSERVATION_CHARS:
+            decoded += "\n[output truncated]"
+        return f"{name}:\n{decoded}"
+    except (OSError, ValueError, UnicodeDecodeError):
+        return name
+
+
 def _ranking_labels(
     rows: Any, by: list[str], agg: dict[str, Any],
 ) -> dict[str, list[str]]:
@@ -4011,6 +4044,17 @@ def compressed_rules(reachable: Iterable[str]) -> list[Section]:
     for name, block in TOOL_CATALOGUE:
         if name in reachable:
             out.extend(Section(CAT_TOOLS, line) for line in block)
+            if name == "train_model" and "reproduce" in reachable:
+                from app.engines.method_audit import CHECKABLE_FIELDS
+
+                out.append(Section(
+                    CAT_TOOLS,
+                    "  Paper audit: write JSON {document, documentSha256, "
+                    "requirements:[{field,expected,quote}]} with exact paper quotes; "
+                    "train_model args [{column: paper_method_path, value: method.json}]. "
+                    "Fields: " + ", ".join(sorted(CHECKABLE_FIELDS)) + ". "
+                    "Checks reported fields only, not full method equivalence.",
+                ))
         else:
             out.append(Section(CAT_TOOLS, _headline(block[0])))
             compressed = True
@@ -4142,7 +4186,9 @@ def compressed_action_schema(reachable: Iterable[str]) -> dict[str, Any]:
     for prop, spec in out["properties"].items():
         keep = prop in _TURN_PROPERTIES or bool(
             PROPERTY_OWNERS.get(prop, set()) & reachable
-        )
+        ) or (prop == "args" and "reproduce" in reachable)
+        if prop == "args" and "reproduce" not in reachable:
+            keep = bool((PROPERTY_OWNERS.get(prop, set()) - {"train_model"}) & reachable)
         description = spec.get("description")
         if description:
             if keep:
@@ -4410,6 +4456,8 @@ def _as_union(
     branches: list[dict[str, Any]] = []
     for tool in tools:
         owned = {p for p, owners in PROPERTY_OWNERS.items() if tool in owners}
+        if tool == "train_model" and "reproduce" not in described:
+            owned.discard("args")
         required = tuple(a for a in REQUIRED_ARGS.get(tool, ()) if a in props)
         # `thought` FIRST, deliberately, and a note about why it stays there.
         #
@@ -6267,6 +6315,7 @@ class AgentLoop:
                 # back to reporting a bare failure. Settled here, explicitly.
                 self._settle_at_ceiling(result, self.max_steps)
                 break
+            self._raise_funding(steps_taken=i)
             # HEADROOM. Checked BEFORE the call, for the same reason budget.py
             # refuses before the call: afterwards the tokens are gone. A run
             # must never spend its last token on a step and be left with
@@ -6382,6 +6431,7 @@ class AgentLoop:
                 self._told_last_step = True
                 history.append(self._final_step_notice(i + 1, self.max_steps))
 
+            self._emit_phase("deciding")
             action = self._next_action(objective, dataset_path, history)
             # Refreshed on EVERY turn, including the ones that end the run. A
             # panel written only on the way out would describe the last prompt
@@ -6603,6 +6653,15 @@ class AgentLoop:
                     said=[s.observation for s in result.steps
                           if s.error_class in _recovery.NOT_RUN and s.observation],
                 )
+                measurement = self._missing_requested_model_measurement(
+                    objective, result.steps
+                )
+                if measurement and not any(
+                    step.tool == "train_model" for step in result.steps
+                ):
+                    self._refused_turn(result, history, i, "finish", thought,
+                                       action, measurement)
+                    continue
                 # A pre-registered hypothesis that was REFUTED, or answered by a
                 # test that cannot evaluate it, may not be reported as a result.
                 # Bounced ONCE — the model gets the verdict and a turn to revise;
@@ -6650,6 +6709,8 @@ class AgentLoop:
                     # tracker that knows has been read by three other surfaces
                     # and never by this door.
                     self._missing_requested_deliverable(objective, result.steps),
+                    self._unattempted_requested_model(result.steps),
+                    measurement,
                     self._unmentioned_scale_split(result.steps, answer),
                     self._unmentioned_temporal_precedence(result.steps, answer),
                     self._unmentioned_workspace_temporal_precedence(answer),
@@ -7026,6 +7087,7 @@ class AgentLoop:
                 # output name can still say what that name was. See
                 # `Step.produced`.
                 self.state.begin_step()
+                self._emit_phase("tool")
                 observation, ok, error_class = self._execute(tool, action, i)
                 # THE REPLY `_ONE_LINE_NOTE` PROMISED. A compressed tool was
                 # shown to the model as a headline with no arguments, under a
@@ -7119,7 +7181,7 @@ class AgentLoop:
                             if _v is not None and getattr(_v, "admissible", False):
                                 self.ledger.add(Evidence(
                                     kind=EvidenceKind.REPLAYED_DERIVATION,
-                                    content=f"{pathlib.Path(str(_out)).name}: {observation}",
+                                    content=_replayed_output_content(self.project_id, _out),
                                     ref_id=f"step-{i}:run_python",
                                     meta=_v.as_meta(),
                                 ))
@@ -8248,7 +8310,7 @@ class AgentLoop:
             + _LAST_STEP_INSTRUCTION
         )
 
-    def _raise_funding(self) -> None:
+    def _raise_funding(self, steps_taken: int = 0) -> None:
         """Fund the steps the run was just promised.
 
         Only ever upward, and only when the token ceiling was DERIVED from
@@ -8262,6 +8324,15 @@ class AgentLoop:
         tokens = self.budget.max_total_tokens
         if self._tokens_were_derived:
             tokens = max(tokens or 0, budget_for_steps(self.max_steps))
+            if steps_taken > 0:
+                spent = LEDGER.totals(self.scope)
+                step_cost = self._measured_step_cost(
+                    steps_taken, MEASURED_TOKENS_PER_STEP)
+                tokens = max(
+                    tokens,
+                    spent.total_tokens
+                    + (self.max_steps - steps_taken + 1) * step_cost,
+                )
         calls = max(
             self.budget.max_calls or 0,
             math.ceil(self.max_steps * MEASURED_CALLS_PER_STEP) + FINISH_CALLS,
@@ -8778,6 +8849,7 @@ class AgentLoop:
             ]
         if composed:
             parts += [composed, ""]
+        parts += ["PARTIAL RESULT — no final conclusion was established.", ""]
         quality_notes = self._partial_quality_notes(measured)
         missing_deliverable = self._missing_requested_deliverable(
             str(getattr(self, "objective", "") or ""), measured)
@@ -8841,7 +8913,7 @@ class AgentLoop:
         if unwalked:
             parts += [
                 "",
-                "Next routes to try:",
+                "WHAT WAS NOT TRIED (not findings):",
                 *[f"  • {path}" for path in unwalked],
             ]
         return "\n".join(parts)
@@ -9060,34 +9132,40 @@ class AgentLoop:
         """
         row_re = re.compile(r"^\s{2}([^,\n]+),(-?\d+(?:\.\d+)?)\s*$")
         result_header = re.compile(r"^result\[\d+\]\{([^{}]+)\}:$")
-        not_a_lead = ("count", "size", "nunique", "null", "nulls",
-                      "missing", "nan")
+        rows_out_header = re.compile(r"^rowsOut:\s*\d+\s*$")
+        not_a_lead = {"count", "size", "nunique"}
         for step in reversed(steps):
             if step.tool != "transform_data" or not step.ok:
                 continue
-            args_text = json.dumps(getattr(step, "args", None) or {},
-                                   default=str).lower()
-            if any(word in args_text for word in not_a_lead):
+            ops = (getattr(step, "args", None) or {}).get("ops") or []
+            aggregates = [op for op in ops if isinstance(op, dict)
+                          and op.get("op") == "aggregate"]
+            if len(aggregates) != 1 or len(aggregates[0].get("by") or []) != 1:
                 continue
-            measure_name = ""
-            try:
-                for op in (getattr(step, "args", None) or {}).get("ops") or []:
-                    if op.get("op") == "aggregate":
-                        for agg in op.get("agg") or []:
-                            measure_name = str(agg.get("column") or "").strip()
-                            if measure_name:
-                                break
-                    if measure_name:
-                        break
-            except AttributeError:
-                measure_name = ""
+            measures = aggregates[0].get("agg") or []
+            if len(measures) != 1 or not isinstance(measures[0], dict):
+                continue
+            measure = measures[0]
+            if str(measure.get("value") or "").lower() in not_a_lead:
+                continue
+            measure_name = str(measure.get("column") or "").strip()
+            if not measure_name:
+                continue
             rows: list[tuple[str, float]] = []
             in_result = False
-            for line in str(step.observation or "").splitlines():
+            observation = str(step.observation or "")
+            observation_lines = observation.splitlines()
+            has_result_header = any(result_header.match(line.strip())
+                                    for line in observation_lines)
+            for line in observation_lines:
                 header = result_header.match(line.strip())
                 if header:
                     cols = [c.strip() for c in header.group(1).split(",")]
                     in_result = len(cols) == 2
+                    rows = []
+                    continue
+                if not has_result_header and rows_out_header.match(line.strip()):
+                    in_result = True
                     rows = []
                     continue
                 if not in_result:
@@ -11289,8 +11367,10 @@ class AgentLoop:
                 resolved = wt.resolve_in_project(self.project_id, path)
                 if resolved.suffix.lower() not in (".json", ".csv", ".jsonl"):
                     continue
+                from app.engines.table_io import read_csv
+
                 frame = (pd.read_json(resolved) if resolved.suffix.lower() == ".json"
-                         else pd.read_csv(resolved))
+                         else read_csv(resolved))
             except Exception:
                 continue
             if frame.empty:
@@ -11532,6 +11612,8 @@ class AgentLoop:
         A CHECK IS NEVER WORTH THE RUN: any failure to read the graph returns
         "", the same trade every other reader of it makes.
         """
+        if steps is not None and getattr(self.plan, "method", None) == "deterministic":
+            return ""
         named: dict[str, None] = {}
         if steps is not None and self.plan_steps:
             failed = {s.tool for s in steps if not s.ok}
@@ -11546,15 +11628,17 @@ class AgentLoop:
                     continue
                 named.setdefault(action, None)
 
-        try:
-            from app.engines import run_graph as _rg
+        rows = []
+        run_id = getattr(self, "run_id", None)
+        if run_id:
+            try:
+                from app.engines import run_graph as _rg
 
-            rows = _rg.obligations(self.project_id, self.run_id,
-                                   unexplained_only=True) or []
-        except Exception:  # pragma: no cover - a check never fails a run
-            logger.debug("could not read obligations for %s", self.run_id,
-                         exc_info=True)
-            rows = []
+                rows = _rg.obligations(self.project_id, run_id,
+                                       unexplained_only=True) or []
+            except Exception:  # pragma: no cover - a check never fails a run
+                logger.debug("could not read obligations for %s", run_id,
+                             exc_info=True)
         # ORDERED AND DEDUPLICATED, first occurrence wins: a plan may offer the
         # same capability twice and a reader counting them would read one
         # skipped step as two.
@@ -11571,6 +11655,55 @@ class AgentLoop:
             "went past them. Either call them now, or say in your answer why "
             "the question is settled without them. Finishing is allowed either "
             "way; answering as though they were never planned is not."
+        )
+
+    def _unattempted_requested_model(self, steps: list[Step]) -> str:
+        """A request to create a model cannot be met by merely describing one."""
+        understood = self.understanding
+        requested = set(getattr(understood, "asks_to_create_many", None) or [])
+        requested.add(getattr(understood, "asks_to_create", ""))
+        if "model" not in requested:
+            return ""
+        if any(step.tool == "train_model" and step.ok for step in steps):
+            return ""
+        if any(
+            str(path).lower().endswith((".joblib", ".pkl", ".onnx", ".pt", ".safetensors"))
+            for step in steps if step.ok
+            for path in (step.produced or [])
+        ):
+            return ""
+        attempted = any(step.tool == "train_model" for step in steps)
+        return (
+            "REQUESTED MODEL NOT PRODUCED: the user asked for a model, but this "
+            "run has no successful training step or model artifact. "
+            + ("The training attempt failed; inspect its recorded error and try "
+               "a different valid route or report the concrete blocker. "
+               if attempted else
+               "No training was attempted; use train_model with a verified target "
+               "and schema, or run a measured custom fit. ")
+            + "A dataset profile and a catalogue of model families are not a trained model."
+        )
+
+    @staticmethod
+    def _missing_requested_model_measurement(objective: str, steps: list[Step]) -> str:
+        from app.engines.understanding import asks_for_model_measurement
+
+        if not asks_for_model_measurement(objective):
+            return ""
+        if any(step.tool == "train_model" and step.ok for step in steps):
+            return ""
+        if any(
+            str(path).lower().endswith((".joblib", ".pkl", ".onnx", ".pt", ".safetensors"))
+            for step in steps if step.ok
+            for path in (step.produced or [])
+        ):
+            return ""
+        return (
+            "REQUESTED MODEL MEASUREMENT MISSING: the user asked for a fitted "
+            "predictor, but no successful fit is recorded. Profiling, ranking, "
+            "and writing a plan are not evaluation. Run train_model on a verified "
+            "target and report its measured score, or report a concrete failed "
+            "attempt and what prevented recovery."
         )
 
     @staticmethod
@@ -11710,11 +11843,12 @@ class AgentLoop:
         """
         text = str(objective or "")
         wants_artifact = re.search(
-            r"(\.(?:csv|tsv|xlsx|xls|pdf|png|svg|md|docx|pptx|json)\b|"
-            r"\b(?:spreadsheet|workbook|deck|slide|slides|one.?pager|dashboard|"
+            r"(\b(?:spreadsheet|workbook|deck|slide|slides|one.?pager|dashboard|"
             r"heatmap|chart|graph|plot|diagram|visuali[sz](?:e|ation)?)\b|"
             r"\b(?:give|send|hand|get|make|build|drop|put|export|download)\b"
-            r".{0,40}\b(?:file|report|table|csv|sheet|chart|copy|artifact)\b)",
+            r".{0,40}\b(?:file|report|table|csv|sheet|chart|copy|artifact)\b|"
+            r"\b(?:create|write|save|export|produce|generate)\b.{0,80}"
+            r"\.(?:csv|tsv|xlsx|xls|pdf|png|svg|md|docx|pptx|json)\b)",
             text,
             re.I,
         )
@@ -11727,14 +11861,16 @@ class AgentLoop:
             re.I,
         )
         wants_table = re.search(
-            r"(\.(?:csv|tsv|xlsx|xls|json)\b|"
-            r"\b(?:spreadsheet|workbook|table|csv|sheet)\b)",
+            r"\b(?:spreadsheet|workbook|table|csv|sheet)\b|"
+            r"\b(?:create|write|save|export|produce|generate)\b.{0,80}"
+            r"\.(?:csv|tsv|xlsx|xls|json)\b",
             text,
             re.I,
         )
         wants_report = re.search(
-            r"(\.(?:pdf|md|docx|pptx)\b|"
-            r"\b(?:report|one.?pager|deck|slide|slides)\b)",
+            r"\b(?:report|one.?pager|deck|slide|slides)\b|"
+            r"\b(?:create|write|save|export|produce|generate)\b.{0,80}"
+            r"\.(?:pdf|md|docx|pptx)\b",
             text,
             re.I,
         )
@@ -11757,12 +11893,12 @@ class AgentLoop:
         satisfied = False
         if wants_visual:
             satisfied = _suffix(authored, (".png", ".svg", ".html", ".pdf"))
-        elif wants_table:
-            satisfied = _suffix(authored, (".csv", ".tsv", ".xlsx", ".xls",
-                                           ".json", ".parquet"))
         elif wants_report:
             satisfied = _suffix(authored, (".pdf", ".md", ".txt", ".docx",
                                            ".pptx", ".html"))
+        elif wants_table:
+            satisfied = _suffix(authored, (".csv", ".tsv", ".xlsx", ".xls",
+                                           ".json", ".parquet"))
         else:
             satisfied = bool(authored)
 
@@ -11922,13 +12058,7 @@ class AgentLoop:
         if not answer:
             return ""
         try:
-            from app.engines.extract import SUPPORTED_SUFFIXES
-
-            root = wt.project_root(self.project_id)
-            documents = [
-                q.name for q in root.iterdir()
-                if q.is_file() and q.suffix.lower() in SUPPORTED_SUFFIXES
-            ]
+            documents = _reproduce.source_documents(self.project_id)
         except Exception:  # pragma: no cover - unreadable workspace
             return ""
         if not documents:
@@ -11940,7 +12070,8 @@ class AgentLoop:
             # comparison. A single threshold is a guess either way, and the
             # cost of being wrong here is one bounced turn.
             return ""
-        if _reproduce.load(self.project_id).claims:
+        protocol = _reproduce.load(self.project_id)
+        if protocol.claims and all(claim.id in protocol.attempts for claim in protocol.claims):
             return ""
         return (
             "REPRODUCTION (the harness, not you): this answer compares figures "
@@ -11948,14 +12079,15 @@ class AgentLoop:
             "verdicts in it are prose you wrote about your own numbers, which is "
             "the one thing a reproduction cannot be — a previous run wrote "
             "\"EXACT MATCH\" beside 330 and 324.\n"
-            "  Register what you have already measured with reproduce(claims=[...]) "
+            "  Register the paper's figures with reproduce(claims=[...]) "
             "— for each figure: the value THE PAPER states, the paper's own method "
             "for it, and the tolerance its precision allows — then submit yours with "
             "values_path=<a file of id,value>. The harness decides each verdict, and "
             "a claim whose method the paper never states comes back "
             "`underspecified` rather than matched.\n"
-            "  You have measured the numbers already; this is registering what they "
-            "were measured against. If the comparison genuinely cannot be put as "
+            "  If this run has not measured comparable figures, first run the "
+            "needed experiment; a dataset profile is not a model result. If the "
+            "comparison genuinely cannot be put as "
             "claims, finish again and this will not be asked twice."
         )
 
@@ -12349,6 +12481,16 @@ class AgentLoop:
         """
         from app.engines import consent
         from app.engines.resources import KIND_PIPELINE
+
+        if result.stopped_reason != "finished":
+            result.pipeline_note = "The investigation did not finish; no reusable pipeline was saved."
+            return
+        if self._missing_requested_model_measurement(objective, result.steps):
+            result.pipeline_note = (
+                "The requested model experiment did not succeed; a pipeline of "
+                "preparation steps would not reproduce the requested result."
+            )
+            return
 
         replayable = self._replayable_steps(result)
         if not replayable:
@@ -13746,9 +13888,9 @@ class AgentLoop:
         # remembering is how a value meant to last one turn became a
         # process-lifetime cap once already.
         self.state.begin_turn()
-        if not self.ledger.has_grounding:
-            only_grounding = reachable & (_LOCAL_GROUNDING | {"finish"})
-            if only_grounding - {"finish"}:
+        if not self.ledger.has_non_inventory_grounding:
+            only_grounding = reachable & (_LOCAL_GROUNDING | {"read_document", "finish"})
+            if reachable & _LOCAL_GROUNDING:
                 # STEPS TAKEN, NOT HISTORY ENTRIES. `_GROUND_BY` is a number of
                 # STEPS and `history` is not a step count — this file says so
                 # itself, 300 lines down: "`history` takes appends that are not
@@ -14506,7 +14648,7 @@ class AgentLoop:
     #: NAMED, NOT NUMBERED, because the one reader is a person: the screen
     #: shows what the harness is doing, and "gate" means something to them
     #: where a step index does not.
-    _PHASES = ("planning", "tool", "grounding", "gate", "composing",
+    _PHASES = ("planning", "deciding", "tool", "grounding", "gate", "composing",
                "concluding", "report")
 
     def _emit_phase(self, name: str) -> None:
@@ -15591,6 +15733,51 @@ class AgentLoop:
                 from app.engines import pipeline_design
                 from app.engines.pipeline_graph import GraphError as _GraphError
 
+                if str(action.get("action") or "") == "schedule":
+                    from fastapi import HTTPException
+                    from pydantic import ValidationError
+
+                    from app.api import signals as signal_api
+
+                    parameters = pairs_to_mapping(action.get("args")) or {}
+                    if not isinstance(parameters, dict):
+                        return "Schedule args must be {column, value} pairs.", False, "InvalidArguments"
+                    pipeline_id = str(parameters.get("pipeline_id") or "").strip()
+                    if not pipeline_id:
+                        saved = [
+                            row for row in store.list_pipelines(pid)
+                            if row.get("version", 0) > 0 and row.get("stepCount", 0) > 0
+                        ]
+                        return (
+                            "Choose a saved, runnable pipeline_id first. Available: "
+                            + _obs(saved[:10]), False, "InvalidArguments"
+                        )
+                    if "output_step" not in parameters or not parameters.get("output_key"):
+                        return (
+                            "A schedule needs output_step and output_key from a measured "
+                            "pipeline result; do not infer a default step or figure.",
+                            False, "InvalidArguments",
+                        )
+                    try:
+                        interval = int(parameters.get("interval_sec") or 0)
+                        output_step = int(parameters["output_step"])
+                        body = signal_api.SchedulePipelineRequest(
+                            slug=str(action.get("slug") or ""),
+                            intervalSec=interval,
+                            outputSpec={
+                                "step": output_step,
+                                "key": str(parameters.get("output_key") or ""),
+                                "kind": str(parameters.get("output_kind") or "number"),
+                            },
+                            datasetPath=str(parameters.get("dataset_path") or "") or None,
+                            name=str(action.get("name") or ""),
+                        )
+                        scheduled = signal_api.schedule_pipeline(pid, pipeline_id, body)
+                    except (ValueError, ValidationError) as error:
+                        return f"Schedule arguments are invalid: {error}", False, "InvalidArguments"
+                    except HTTPException as error:
+                        return f"Schedule refused: {error.detail}", False, "InvalidArguments"
+                    return "SCHEDULED: " + _obs(scheduled)[:MAX_OBSERVATION_CHARS], True, None
                 try:
                     out = pipeline_design.apply(
                         pid,
@@ -16473,13 +16660,15 @@ class AgentLoop:
                     consent.KIND_MODEL, self.understanding,
                     subject="the cross-validated comparison is in this run's results",
                 )
-                if not _d.granted:
-                    return _d.offer, False, "NotRequested"
                 path = str(action.get("path") or "")
+                model_args = pairs_to_mapping(action.get("args")) or {}
+                if not isinstance(model_args, dict):
+                    return "train_model args must be named key/value pairs.", False, "InvalidArguments"
                 out = self.registry.invoke(
                     "model_train",
                     dataset_path=str(wt.resolve_in_project(pid, path)),
                     target=str(action.get("target") or "") or None,
+                    paper_method_path=str(model_args.get("paper_method_path") or "") or None,
                     project_id=pid,
                     run_id=self.run_id,
                     # Omitted, the capability picks the family the data qualifies
@@ -16487,10 +16676,11 @@ class AgentLoop:
                     # the measured reason it was declined, which is the whole
                     # point of the catalogue reporting declines.
                     family=str(action.get("family") or "") or None,
+                    task=str(action.get("task") or "auto"),
+                    persist_model=_d.granted,
                 )
-                # `_d` is the gate that authorised this model. It is handed on
-                # rather than discarded, so the stored row records WHY it exists.
-                self._save_trained_models(out, decision=_d, step_index=step_index)
+                if _d.granted:
+                    self._save_trained_models(out, decision=_d, step_index=step_index)
                 # The out-of-sample record, kept for the adjudicator. It is
                 # produced here and nowhere else, so a hypothesis tested LATER
                 # in the same run is judged against it; one tested earlier is
@@ -16502,6 +16692,16 @@ class AgentLoop:
 
 
             if tool == "record_hypothesis":
+                requested_measure = str(action.get("effect_measure") or "").strip()
+                allowed_measures = {measure.value for measure in EffectMeasure}
+                if requested_measure and requested_measure not in allowed_measures:
+                    return (
+                        f"{requested_measure!r} is not a testable hypothesis effect measure. "
+                        f"Use one of {', '.join(sorted(allowed_measures))}. "
+                        "Predictive model metrics belong in model evaluation or paper "
+                        "reproduction, not in a feature-effect hypothesis.",
+                        False, "InvalidArguments",
+                    )
                 hypothesis = str(action.get("hypothesis") or "").strip()
                 raw_falsifier = action.get("falsifier")
                 raw_falsifiers = action.get("falsifiers")
@@ -16628,7 +16828,9 @@ class AgentLoop:
                 if not feature or not target:
                     return "test_hypothesis needs 'feature' and 'target'.", False, "InvalidArguments"
 
-                df = _pd.read_csv(wt.resolve_in_project(pid, path))
+                from app.engines.table_io import read_csv
+
+                df = read_csv(wt.resolve_in_project(pid, path))
                 wanted = [feature, target] + controls + ([stratify_by] if stratify_by else [])
                 missing = [c for c in wanted if c not in df.columns]
                 if missing:
@@ -17119,7 +17321,9 @@ class AgentLoop:
                         False, "InvalidArguments",
                     )
 
-                df = _pd.read_csv(wt.resolve_in_project(pid, path))
+                from app.engines.table_io import read_csv
+
+                df = read_csv(wt.resolve_in_project(pid, path))
                 wanted = [feature, target] + controls + ([order_by] if order_by else [])
                 missing = [c for c in wanted if c not in df.columns]
                 if missing:
@@ -17304,7 +17508,9 @@ class AgentLoop:
                     from app.engines.verification_engine import screen_leakage as _screen
 
                     profile = self.registry.invoke("dataset_profile", file_path=str(resolved))
-                    out = _screen(profile, frame=_pd.read_csv(resolved), target=target or None)
+                    from app.engines.table_io import read_csv
+
+                    out = _screen(profile, frame=read_csv(resolved), target=target or None)
                 # Leaking columns into the dependency graph. Without this tier a
                 # column downstream of the target ranks top as a "driver" — it
                 # predicts the target almost perfectly and is worthless as a
@@ -17698,6 +17904,14 @@ class AgentLoop:
                     # ok=False means NOTHING was attached. Saying so plainly is
                     # the difference between the agent retrying and the agent
                     # analysing a file that is not there.
+                    status = out.get("statusCode")
+                    if status in (404, 410):
+                        return (
+                            f"NOTHING WAS ATTACHED. {out.get('error') or 'source not found'} "
+                            "This address is unavailable; search for another published source "
+                            "rather than retrying the same URL or declaring the data absent.",
+                            False, "terminal_permanent",
+                        )
                     return (
                         f"NOTHING WAS ATTACHED. {out.get('error') or 'no reason reported'}",
                         False, "ExecutionFailed",
@@ -17739,8 +17953,8 @@ class AgentLoop:
                 url = str(action.get("url") or "").strip()
                 if not url:
                     return (
-                        "fetch_api needs 'url' — the exact address the user gave you. Do not "
-                        "reconstruct one from memory; ask for it.",
+                        "fetch_api needs 'url' — an exact address supplied by the user or "
+                        "returned by a search tool. Do not reconstruct one from memory.",
                         False, "InvalidArguments",
                     )
                 # A credential REFERENCE is refused here rather than resolved.
@@ -17775,10 +17989,18 @@ class AgentLoop:
                         False, "InvalidArguments",
                     )
                 out = self.registry.invoke("external_api_fetch", url=url, project_id=pid)
+                from app.engines.extract import SUPPORTED_SUFFIXES
+
+                path = str(out.get("path") or "")
+                next_step = (
+                    "Read this document with read_document(path) before citing any claim from it."
+                    if Path(path).suffix.lower() in SUPPORTED_SUFFIXES
+                    else "Profile it with profile_dataset before citing any figure from it."
+                )
                 return (
                     "STORED (not parsed): "
                     + _obs(out)[:MAX_OBSERVATION_CHARS]
-                    + "\nProfile it with profile_dataset before citing any figure from it.",
+                    + "\n" + next_step,
                     True, None,
                 )
 
@@ -17910,6 +18132,19 @@ class AgentLoop:
                 # against claims it never registered.
                 claims_in = action.get("claims") or []
                 results_in = action.get("results") or []
+                if any(
+                    isinstance(raw, dict)
+                    and type(raw.get("value")) in (int, float)
+                    and not str(raw.get("variant") or "").strip()
+                    for raw in results_in
+                ):
+                    return (
+                        "Measured reproduction values cannot be submitted as literals "
+                        "in results. Register the paper's claims first, compute the "
+                        "figures from the source data, then submit the generated "
+                        "id,value file through values_path.",
+                        False, "InvalidArguments",
+                    )
                 if not claims_in and not results_in and not str(
                     action.get("values_path") or "").strip():
                     # IS THERE A PAPER HERE AT ALL? Asked BEFORE the arguments,
@@ -17929,7 +18164,8 @@ class AgentLoop:
                     # the workspace. Nothing it could have sent would have
                     # worked, and nothing said so.
                     reachable = self._reachable_this_turn
-                    if reachable is not None and "reproduce" not in reachable:
+                    if (reachable is not None and "reproduce" not in reachable
+                            and not _reproduce.source_documents(pid)):
                         return (
                             "reproduce has nothing to work on here. It reproduces a "
                             "PAPER -- it becomes available once a document is in the "
@@ -17954,6 +18190,7 @@ class AgentLoop:
                 # in inline, so the two shapes behave identically for the model
                 # and only this one survives promotion into a pipeline.
                 from_file: dict[str, Any] = {}
+                dependency_unresolved: dict[str, str] = {}
                 if str(action.get("values_path") or "").strip():
                     try:
                         from_file = _reproduce.values_from(
@@ -17967,6 +18204,61 @@ class AgentLoop:
                             "{claim_id: value}.",
                             False, "InvalidArguments",
                         )
+                    values_file = wt.resolve_in_project(pid, action["values_path"]).resolve()
+                    def produced_values(step: Step) -> bool:
+                        for path in step.produced:
+                            try:
+                                if wt.resolve_in_project(pid, path).resolve() == values_file:
+                                    return True
+                            except wt.WorkspacePathError:
+                                continue
+                        return False
+
+                    producer = next((
+                        step for step in reversed(self._steps_so_far)
+                        if step.ok and produced_values(step)
+                    ), None)
+                    if producer is None:
+                        return (
+                            "values_path must name a measured result file produced by this run "
+                            "in a computation step after the claims were registered. "
+                            "An uploaded file, a write_file copy of numbers, or a stale "
+                            "file is not evidence that the paper's method was executed. "
+                            "Run the computation again after registration and submit "
+                            "that output file.",
+                            False, "InvalidArguments",
+                        )
+                    if not self._may_record(action["values_path"]):
+                        return (
+                            "values_path was written by a script whose result did not "
+                            "reproduce from the original inputs. It cannot support a "
+                            "paper-reproduction verdict.",
+                            False, "InvalidArguments",
+                        )
+                    if self._authored_by_the_model(action["values_path"]):
+                        replay = self._verify_replay(action["values_path"])
+                        dependencies = (
+                            getattr(replay, "value_dependencies", {}) if replay else {}
+                        )
+                        for claim_id in from_file:
+                            if dependencies.get(claim_id) is not True:
+                                dependency_unresolved[claim_id] = (
+                                    "this figure stayed unchanged when the original inputs "
+                                    "were changed, or its individual dependency could not "
+                                    "be checked. The file as a whole depended on data, but "
+                                    "that does not establish this particular figure."
+                                )
+                    for claim_id in from_file:
+                        prior = protocol.by_id(claim_id)
+                        if (prior is None or prior.registered_at_step is None
+                                or prior.registered_at_step >= producer.index):
+                            return (
+                                f"{claim_id!r} was not registered before step "
+                                f"{producer.index} produced values_path. Register the "
+                                "paper's value and method before computing the result; "
+                                "a post-hoc match is not a reproduction.",
+                                False, "InvalidArguments",
+                            )
                 registered: list[str] = []
                 for raw in claims_in:
                     if not isinstance(raw, dict):
@@ -17986,6 +18278,9 @@ class AgentLoop:
                             # IS RECORDED. The harness stamps the step; a model
                             # cannot backdate a claim to before the result.
                             registered_at_step=step_index,
+                            source_document=str(raw.get("sourceDocument") or "").strip(),
+                            figure_quote=str(raw.get("figureQuote") or "").strip(),
+                            method_quote=str(raw.get("methodQuote") or "").strip(),
                         )
                     except (TypeError, ValueError):
                         return (
@@ -18000,6 +18295,24 @@ class AgentLoop:
                             "how a reader finds it in the paper.",
                             False, "InvalidArguments",
                         )
+                    if (claim.figure_quote or claim.method_quote) and not claim.source_document:
+                        return (
+                            "figureQuote and methodQuote need sourceDocument: the paper "
+                            "file to check them against. A quote without its document "
+                            "cannot attest a paper claim.",
+                            False, "InvalidArguments",
+                        )
+                    if claim.source_document:
+                        try:
+                            paper_path = wt.resolve_in_project(pid, claim.source_document)
+                            from app.engines.method_audit import _sha256_file
+                            claim = replace(
+                                claim, source_sha256=_sha256_file(paper_path))
+                        except (OSError, wt.WorkspacePathError) as error:
+                            return (f"paper source: {error}", False, "InvalidArguments")
+                        source_status = _reproduce.attest_claim_sources(pid, [claim])[claim.id]
+                        if source_status != "attested":
+                            return (f"paper source: {source_status}", False, "InvalidArguments")
                     # PRE-REGISTRATION IS ONLY WORTH ANYTHING IF IT IS FIXED.
                     # Re-registering a claim that already has a result would let
                     # a tolerance be widened until the gap fits inside it, which
@@ -18025,6 +18338,16 @@ class AgentLoop:
                     protocol.claims.append(claim)
                     registered.append(claim.id)
 
+                source_statuses = _reproduce.attest_claim_sources(pid, protocol.claims)
+                invalid_sources = {
+                    claim_id: status for claim_id, status in source_statuses.items()
+                    if status.startswith("invalid:")
+                }
+                if invalid_sources and (from_file or results_in):
+                    return (
+                        f"Paper source changed or could not be verified: {invalid_sources}",
+                        False, "InvalidArguments",
+                    )
                 computed: dict[str, Any] = {}
                 special: dict[str, Any] = {}
                 variants: list[Any] = []
@@ -18082,6 +18405,13 @@ class AgentLoop:
                     computed.update(from_file)
                 if computed or special:
                     protocol.adjudicate_all(computed)
+                    for claim_id, detail in dependency_unresolved.items():
+                        if protocol.attempts[claim_id].verdict is _reproduce.Verdict.UNDERSPECIFIED:
+                            continue
+                        protocol.attempts[claim_id] = _reproduce.Attempt(
+                            claim_id, _reproduce.Verdict.DERIVATION_UNVERIFIED,
+                            from_file[claim_id], detail,
+                        )
                     for cid, info in special.items():
                         claim = protocol.by_id(cid)
                         if claim is None:
@@ -18150,10 +18480,27 @@ class AgentLoop:
                 query = str(action.get("query") or "").strip()
                 if not query:
                     return (
-                        "web_search needs 'query' — the question in words. It searches for "
-                        "an ANSWER, not for a file: fetch_source is what finds a dataset.",
+                        "web_search needs 'query'. Use kind='dataset' or kind='document' "
+                        "to find source candidates, then fetch the chosen source. Without "
+                        "kind, it searches for scholarly context rather than a file.",
                         False, "InvalidArguments",
                     )
+                kind = str(action.get("kind") or "").strip().lower()
+                if kind in ("dataset", "document"):
+                    from app.engines import acquire
+
+                    candidates = acquire.discover(query, kind=kind)
+                    rows = [candidate.to_dict() for candidate in candidates]
+                    return (
+                        "SOURCE CANDIDATES, NOT ATTACHED OR VERIFIED. A registry or "
+                        "publisher listing is a lead, not evidence. Try a reachable "
+                        "dataset with fetch_source, or a document with fetch_api then "
+                        "read_document, before citing it.\n"
+                        + _obs(rows)[:MAX_OBSERVATION_CHARS],
+                        True, None,
+                    )
+                if kind:
+                    return "web_search kind must be dataset, document, or omitted.", False, "InvalidArguments"
                 out = self.registry.invoke("web_search", query=query)
                 results = out.get("results") or []
                 # The note leads, and it is not decoration. A list of titles and

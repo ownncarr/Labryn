@@ -764,31 +764,24 @@ def test_configuring_a_project_with_no_nodes_does_not_invent_a_pipeline(client):
 # The palette: a control that will refuse must not offer itself
 # ---------------------------------------------------------------------------
 def test_the_palette_marks_what_the_runtime_cannot_actually_run(client):
-    """Derived from the engine's not-yet-runnable set, not listed here.
-
-    `KIND_CAPABILITIES` offers capabilities `validate()` then refuses —
-    `test_precedence` is the whole point of a relate node and is not a
-    replayable capability yet. Serving the palette raw would let a client offer
-    a node that can never become runnable, with no way to say so.
-    """
+    """The displayed capability ids are the ones the runtime actually executes."""
     palette = client.get(f"/api/projects/{PID}/graph").json()["kinds"]
     relate = {e["capability"]: e for e in palette["relate"]}
-    assert relate["test_precedence"]["runnable"] is False
-    assert "not registered as a replayable capability" in relate["test_precedence"]["reason"]
+    assert relate["precedence_test"]["runnable"] is True
+    assert relate["hypothesis_test"]["runnable"] is True
+    assert "test_precedence" not in relate
 
     shape = {e["capability"]: e for e in palette["shape"]}
     assert shape["data_transform"]["runnable"] is True
     assert "reason" not in shape["data_transform"]
 
 
-def test_offering_a_planned_capability_is_refused_at_design_time(client):
-    """The other half of the same fact: the palette's mark and the problem list
-    agree, because both read the engine."""
+def test_a_reachable_relate_node_still_needs_its_measurement_arguments(client):
     _source(client)
     _add(client, kind="relate", title="Does sentiment lead price?",
-         capability="test_precedence", nodeId="lead", needs=["spot"])
+         capability="precedence_test", nodeId="lead", needs=["spot"])
     problems = " | ".join(client.get(f"/api/projects/{PID}/graph").json()["problems"])
-    assert "cannot execute inside a pipeline" in problems
+    assert "feature" in problems and "target" in problems
 
 
 def test_the_palettes_fallback_reason_is_the_engines(client, monkeypatch):

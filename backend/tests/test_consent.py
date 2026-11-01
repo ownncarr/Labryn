@@ -67,6 +67,17 @@ def test_asking_to_save_a_pipeline_is_granted():
     assert "re-run each month" in d.ask
 
 
+def test_one_turn_can_consent_to_both_a_model_and_a_pipeline():
+    reading = turn(
+        ("operate", "train a model and save the method as a pipeline"),
+        asks_to_create="pipeline",
+        asks_to_create_many=["model", "pipeline"],
+    )
+    assert consent.gate(consent.KIND_MODEL, reading).granted
+    assert consent.gate(consent.KIND_PIPELINE, reading).granted
+    assert not consent.gate(consent.KIND_DATASET, reading).granted
+
+
 def test_a_model_ask_is_now_measured_and_granted():
     """This test used to assert the OPPOSITE, and the opposite was right then.
 

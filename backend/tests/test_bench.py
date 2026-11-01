@@ -5,11 +5,8 @@ test it by hand. The page does not enforce execute mode and must not appear to:
 the refusal is at the route (`test_modes.py`), and this screen is what the mode
 is FOR.
 
-Rendered rather than grepped. The distinction matters here more than usual,
-because two of the endpoints this page calls had existed with no caller at all
-— `POST /api/saved-models/{id}/score`, which is what saving a model is for,
-had never been called from the browser. A source-level test would have passed
-throughout that period.
+Rendered rather than grepped. Models are visible here but can only execute
+through a saved pipeline; the bench does not offer standalone scoring.
 """
 
 import inspect
@@ -121,65 +118,18 @@ def test_the_dataset_choice_is_per_row_not_per_page():
     assert "setAgainst((a) => ({ ...a, [key]: e.target.value }))" in src
 
 
-def test_a_model_with_no_artefact_cannot_be_clicked():
-    """`scoreable` is the exact predicate: a fitted artefact was kept and the
-    file still exists. The route answers 409 without one, and a button that
-    offers something it will refuse has told the user the wrong thing twice."""
+def test_models_are_not_standalone_actions():
     src = (FRONTEND / "app/bench/page.tsx").read_text(encoding="utf-8")
-    assert "!row.detail.scoreable" in src
-    assert "disabled={blocked" in src
+    assert 'action="score"' not in src
+    assert 'href="/design"' in src
 
 
-def test_scoring_reports_rows_and_never_an_accuracy():
-    """Scoring a NEW file has no labels to be right about. An accuracy figure
-    there would be inventing the one thing this product refuses to invent.
-
-    Comments stripped, via the shared `code_text` in conftest. The first
-    version of this test failed on its OWN comment, "No accuracy is
-    reported" — the fifth guard in this codebase to fire on the note
-    explaining it.
-    """
-    from tests.conftest import code_text
-
-    src = code_text((FRONTEND / "app/bench/page.tsx").read_text(encoding="utf-8"))
-    assert "rowsScored" in src
-    # WORD BOUNDARIES. `"correct" in src` also matches "corrected" and
-    # "correctness", which is how this fired on a comment about rewriting a
-    # different test. A guard loose enough to match unrelated English is a
-    # guard that will be silenced rather than understood.
-    import re
-
-    for invented in ("accuracy", "aucScore", "correct", "isRight"):
-        hit = re.search(rf"{invented}", src)
-        assert not hit, (
-            f"the bench reports {invented!r} on unlabelled data: {hit.group(0)!r} "
-            f"at offset {hit.start()}"
-        )
-
-
-def test_the_score_endpoint_now_has_a_caller():
-    """It had none. `artifactPath` is stripped from `GET /api/models` on
-    purpose, so the browser could see a model and had no way to use one —
-    which made "what saving a model is for" unreachable from the product."""
+def test_model_execution_is_pipeline_only():
     api = (FRONTEND / "lib/api.ts").read_text(encoding="utf-8")
-    assert "scoreModelAPI" in api
-    assert "/api/saved-models/" in api
+    assert "scoreModelAPI" not in api
     bench_src = (FRONTEND / "app/bench/page.tsx").read_text(encoding="utf-8")
-    assert "scoreModelAPI" in bench_src, "the client exists and the bench does not call it"
-
-
-def test_the_bench_never_offers_the_destructive_half():
-    """`outputPath` writes the prediction column, and the route requires the
-    workspace to be named for it because model ids are enumerable from
-    `GET /api/models`. A bench that reads predictions needs none of that, so it
-    must not send it at all."""
-    api = (FRONTEND / "lib/api.ts").read_text(encoding="utf-8")
-    fn = api[api.index("export async function scoreModelAPI") :]
-    fn = fn[: fn.index("\n}\n")]
-    assert "outputPath" not in fn, (
-        "scoreModelAPI sends outputPath, which is the destructive half of that "
-        "route and needs the workspace named"
-    )
+    assert "scoreModelAPI" not in bench_src
+    assert 'action="run"' in bench_src
 
 
 def test_the_route_the_bench_runs_is_the_replay_route():

@@ -66,14 +66,6 @@ const Stat: React.FC<{
   </div>
 );
 
-const workspaceSurfaces = [
-  { value: 'route:/bench', label: 'bench', href: '/bench' },
-  { value: 'route:/design', label: 'design', href: '/design' },
-  { value: 'route:/reproduction', label: 'paper', href: '/reproduction' },
-  { value: 'route:/inspect', label: 'inspect', href: '/inspect' },
-  { value: 'route:/signals', label: 'signals', href: '/signals' },
-] as const;
-
 export const TopBar: React.FC = () => {
   const [modeSaving, setModeSaving] = useState(false);
   const [modeError, setModeError] = useState<string | null>(null);
@@ -174,8 +166,9 @@ export const TopBar: React.FC = () => {
   // and the highlighted row in the switcher implied your next question would
   // land in it.
   const onHome = pathname === '/';
-  const activeSurface = workspaceSurfaces.find((surface) => pathname.startsWith(surface.href));
-  const modeSelectValue = activeSurface?.value ?? `mode:${activeProject?.mode ?? 'build'}`;
+  const modeSelectValue = pathname.startsWith('/design') && activeProject?.mode !== 'execute'
+    ? 'route:/design'
+    : `mode:${activeProject?.mode ?? 'build'}`;
 
   const pendingDelete = projects.find((p) => p.id === confirmDeleteId) || null;
 
@@ -196,9 +189,9 @@ export const TopBar: React.FC = () => {
 
   return (
     <header className="pane-header z-30 shrink-0 select-none">
-      <div className="flex items-center justify-between">
+      <div className="flex min-w-0 items-center justify-between gap-2">
         {/* Left: identity, then the workspace you are in. */}
-        <div className="flex items-center gap-3">
+        <div className="flex min-w-0 items-center gap-3">
           <Link
             href="/"
             title="Labrynn"
@@ -219,14 +212,14 @@ export const TopBar: React.FC = () => {
           <div className="h-4 w-px bg-[var(--line)]" />
 
           {/* Workspace switcher */}
-          <div ref={switcherRef} className="relative flex items-center gap-1">
+          <div ref={switcherRef} className="relative flex min-w-0 items-center gap-1">
             <button
               onClick={() => setProjectMenuOpen(!projectMenuOpen)}
               aria-expanded={projectMenuOpen}
-              className="raised t-sm flex items-center gap-2 rounded-[var(--radius)] px-2 py-1 text-[var(--text-secondary)]"
+              className="raised t-sm flex min-w-0 items-center gap-2 rounded-[var(--radius)] px-2 py-1 text-[var(--text-secondary)]"
             >
               <FolderGit2 className="h-3.5 w-3.5" />
-              <span className="max-w-[170px] truncate font-medium">
+              <span className="max-w-[min(170px,24vw)] truncate font-medium">
                 {onHome ? 'New workspace' : activeProject?.name || 'Select workspace'}
               </span>
               <ChevronDown
@@ -365,7 +358,7 @@ export const TopBar: React.FC = () => {
             raised object. Labels recede, values read. */}
         {/* Hidden below md: at phone width these four readings wrapped over
             the switcher. They are live on /settings, where there is room. */}
-        <div className="t-mono hidden items-center gap-3 px-1 text-[var(--text-faint)] md:flex">
+        <div className="t-mono hidden shrink-0 items-center gap-3 px-1 text-[var(--text-faint)] xl:flex">
           {/* Honesty about the model, permanently on screen — keyed to the
               LAST TURN, which is the only one of these three facts that
               describes the answers actually on screen.
@@ -420,20 +413,8 @@ export const TopBar: React.FC = () => {
               <div className="h-3 w-px bg-[var(--line-faint)]" />
             </>
           )}
-          {/* ── Mode ───────────────────────────────────────────────────────
-              Build: talk to the agent, and it edits the datasets, models and
-              pipelines this workspace holds. Execute: run, test and schedule
-              what it has already made, with the agent absent.
-
-              A `<select>`, not a toggle. A toggle has to be labelled with one
-              of its two states and the reader has to work out which one is
-              current; both words are visible here, and the one in the box is
-              the one in force.
-
-              The switch is a server write. It is not optimistic before the
-              server agrees, because the mode is a PERMISSION — a UI showing
-              "execute" while the server still admits the agent is exactly the
-              disagreement this feature exists to remove. */}
+          {/* Design is a pipeline editor under build permission; execute keeps
+              the agent off and opens the saved-pipeline runtime. */}
           {activeProject && (
             <>
               <label className="flex items-center gap-2">
@@ -445,16 +426,13 @@ export const TopBar: React.FC = () => {
                   onChange={(e) => {
                     const next = e.target.value;
                     setModeError(null);
-                    if (next.startsWith('route:')) {
-                      const surface = workspaceSurfaces.find((option) => option.value === next);
-                      if (surface) router.push(surface.href);
-                      return;
-                    }
-                    const nextMode = next.replace('mode:', '') as 'build' | 'execute';
                     setModeSaving(true);
-                    void setMode(activeProject.id, nextMode)
+                    const permission = next === 'mode:execute' ? 'execute' : 'build';
+                    void (activeProject.mode === permission
+                      ? Promise.resolve()
+                      : setMode(activeProject.id, permission))
                       .then(() => {
-                        if (!onHome) router.push('/');
+                        router.push(next === 'route:/design' ? '/design' : next === 'mode:execute' ? '/pipelines' : '/analysis');
                       })
                       .catch((err: unknown) =>
                         setModeError(
@@ -465,13 +443,9 @@ export const TopBar: React.FC = () => {
                   }}
                   className="inset-well t-sm px-2 py-1 text-[var(--text-secondary)]"
                 >
-                  <option value="mode:build">build</option>
-                  <option value="mode:execute">execute</option>
-                  {workspaceSurfaces.map((surface) => (
-                    <option key={surface.value} value={surface.value}>
-                      {surface.label}
-                    </option>
-                  ))}
+                  <option value="mode:build">Build</option>
+                  <option value="mode:execute">Execute</option>
+                  <option value="route:/design">Design</option>
                 </select>
               </label>
               {/* A failed switch is stated. Silently reverting the box would

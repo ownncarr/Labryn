@@ -1762,19 +1762,13 @@ input,
    -------------------------------------------------------------------------- */
 .file-tabs {
   display: flex;
+  flex-wrap: wrap;
   flex-shrink: 0;
   align-items: stretch;
   gap: 1px;
-  overflow-x: auto;
-  overflow-y: hidden;
+  overflow-x: hidden;
   border-bottom: 1px solid var(--line);
   background: var(--bg-sunken);
-  /* The strip scrolls rather than wrapping: a second row of tabs moves the
-     content down every time one is opened. */
-  scrollbar-width: none;
-}
-.file-tabs::-webkit-scrollbar {
-  display: none;
 }
 
 .file-tab {
@@ -2157,20 +2151,18 @@ body {
 .data-table {
   border-collapse: separate;
   border-spacing: 0;
-  min-width: 100%;
+  width: 100%;
+  table-layout: fixed;
   font-size: var(--text-xs);
   line-height: var(--lh-xs);
   letter-spacing: var(--tr-xs);
   color: var(--text-secondary);
 }
-/* NO MAX-WIDTH AND NO WRAP. The table is as wide as its content and the
-   container scrolls both ways; squeezing columns to fit the pane is what
-   makes every cell truncate and the whole thing feel crammed into a box. */
 .data-table th,
 .data-table td {
   padding: var(--space-1) var(--space-3);
   border-bottom: 1px solid var(--line-faint);
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   text-align: left;
   vertical-align: baseline;
 }
@@ -2187,20 +2179,11 @@ body {
 .data-table tbody tr:hover td {
   background: rgba(255, 255, 255, 0.022);
 }
-/* The gutter and, when the first column is an identifier, that column too,
-   stay put while the rest scrolls sideways — a wide table is unreadable
-   once the key column has left the screen. */
 .data-table .data-table-index,
 .data-table .data-table-key {
-  position: sticky;
-  z-index: 2;
   background: var(--bg-sunken);
 }
-.data-table .data-table-index {
-  left: 0;
-}
 .data-table .data-table-key {
-  left: var(--data-table-gutter, 3.2rem);
   box-shadow: inset -1px 0 0 var(--line-faint);
 }
 .data-table th.data-table-index,
@@ -2209,7 +2192,7 @@ body {
   background: var(--surface-1);
 }
 .data-table .data-table-index {
-  width: 1px;
+  width: 3.5rem;
   padding-right: var(--space-2);
   color: var(--text-faint);
   font-family: var(--font-mono);
@@ -2229,6 +2212,143 @@ body {
 }
 .data-table .data-table-missing {
   color: var(--caution);
+}
+
+.responsive-result-table th,
+.responsive-result-table td,
+.responsive-model-table th,
+.responsive-model-table td {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 75rem) {
+  .responsive-model-table,
+  .responsive-model-table tbody {
+    display: block;
+  }
+  .responsive-model-table thead {
+    display: none;
+  }
+  .responsive-model-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin: var(--space-2);
+    border: 1px solid var(--line-faint);
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+  .responsive-model-table tbody td {
+    display: block;
+    min-width: 0;
+    width: auto;
+    text-align: left;
+  }
+  .responsive-model-table tbody td::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: var(--space-1);
+    color: var(--text-faint);
+    font-size: var(--text-2xs);
+  }
+}
+@media (max-width: 60rem) {
+  .responsive-result-table,
+  .responsive-result-table tbody {
+    display: block;
+  }
+  .responsive-result-table thead {
+    display: none;
+  }
+  .responsive-result-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin: var(--space-2);
+    border: 1px solid var(--line-faint);
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+  .responsive-result-table tbody td {
+    display: block;
+    min-width: 0;
+    width: auto;
+    text-align: left;
+  }
+  .responsive-result-table tbody td::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: var(--space-1);
+    color: var(--text-faint);
+    font-size: var(--text-2xs);
+  }
+}
+@media (max-width: 32rem) {
+  .responsive-model-table tbody tr,
+  .responsive-result-table tbody tr {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.data-table[data-stacked='true'],
+.data-table[data-stacked='true'] tbody {
+  display: block;
+}
+.data-table[data-stacked='true'] thead {
+  display: none;
+}
+.data-table[data-stacked='true'] tbody tr {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: var(--space-2);
+  border: 1px solid var(--line-faint);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.data-table[data-stacked='true'] tbody td {
+  min-width: 0;
+  width: auto;
+  text-align: left;
+  border-right: 0;
+}
+.data-table[data-stacked='true'] tbody td::before {
+  content: attr(data-label);
+  display: block;
+  margin-bottom: var(--space-1);
+  color: var(--text-faint);
+  font-size: var(--text-2xs);
+}
+@media (max-width: 64rem) {
+  .data-table:not([data-stacked='true']),
+  .data-table:not([data-stacked='true']) tbody {
+    display: block;
+  }
+  .data-table:not([data-stacked='true']) thead {
+    display: none;
+  }
+  .data-table:not([data-stacked='true']) tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin: var(--space-2);
+    border: 1px solid var(--line-faint);
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+  .data-table:not([data-stacked='true']) tbody td {
+    min-width: 0;
+    width: auto;
+    text-align: left;
+    border-right: 0;
+  }
+  .data-table:not([data-stacked='true']) tbody td::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: var(--space-1);
+    color: var(--text-faint);
+    font-size: var(--text-2xs);
+  }
+}
+@media (max-width: 32rem) {
+  .data-table tbody tr {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
 }
 
 /* ==========================================================================

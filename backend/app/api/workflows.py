@@ -449,6 +449,9 @@ async def start_workflow(req: StartWorkflowRequest, background_tasks: Background
     )
     run_id = open_run(project_id, objective)
     initial_state["run_id"] = run_id
+    from app.engines import delivery_tasks
+    delivery_tasks.record_request(project_id, run_id, objective, reading.intents)
+    delivery_tasks.link_direct_run(project_id, run_id, run_id)
 
     # WHERE THE READING GOES on this path. The graph engine takes no
     # `understanding` — `LabrynnState` does not declare one and LangGraph drops
@@ -1320,10 +1323,11 @@ async def start_agent_run(
     planned_objective = ""
     if req.planId:
         filed = store.get_plan(req.planId)
-        if filed:
-            planned_objective = str((filed.get("plan") or {}).get("objective") or "").strip()
+        if not filed or filed.get("projectId") != project_id:
+            raise HTTPException(status_code=404, detail="Plan not found in this workspace")
+        planned_objective = str((filed.get("plan") or {}).get("objective") or "").strip()
 
-    objective = (req.objective or planned_objective or row.get("objective") or "").strip()
+    objective = (planned_objective or req.objective or row.get("objective") or "").strip()
     if not objective:
         raise HTTPException(
             status_code=400,
@@ -1343,6 +1347,15 @@ async def start_agent_run(
     # The row is opened FIRST, so the id seeded into the live state below is the
     # id the store actually accepted rather than one a collision replaced.
     run_id = open_run(project_id, objective)
+    from app.engines import delivery_tasks
+    if req.planId:
+        delivery_tasks.link_run(project_id, req.planId, run_id)
+        if not delivery_tasks.request_for_plan(project_id, req.planId):
+            delivery_tasks.record_request(project_id, run_id, objective, reading.intents)
+            delivery_tasks.link_direct_run(project_id, run_id, run_id)
+    else:
+        delivery_tasks.record_request(project_id, run_id, objective, reading.intents)
+        delivery_tasks.link_direct_run(project_id, run_id, run_id)
     # Seed the live state so /stream accepts a subscriber immediately, before
     # the background task has produced anything.
     active_workflows.setdefault(project_id, {}).update({
@@ -1402,6 +1415,11 @@ async def stream_workflow(project_id: str):
             if current_state.get(key):
                 yield f"data: {sse_frame(event_name, {field: current_state[key]})}\n\n"
 
+        if current_state.get("phase"):
+            yield f"data: {sse_frame('run_phase', {'phase': current_state['phase']})}\n\n"
+        if current_state.get("trainingProgress"):
+            yield f"data: {sse_frame('training_progress', {'trainingProgress': current_state['trainingProgress']})}\n\n"
+
         # A run that finished before the browser opened this stream used to be
         # invisible: the backlog replayed steps and findings but never the
         # terminal event, so the UI sat at "analyzing" forever with a locked
@@ -1446,6 +1464,20 @@ async def execute_action(project_id: str, req: ExecuteActionRequest, background_
             status_code=400,
             detail=f"Unknown actionId '{req.actionId}'. Available: {[a.get('id') for a in options]}",
         )
+
+    from app.engines import delivery_tasks
+    from app.engines.understanding import Intent
+    import uuid
+
+    request_id = f"action-{uuid.uuid4().hex[:12]}"
+    ask = str(req.customInstructions or chosen.get("title") or req.actionId).strip()
+    delivery_tasks.record_request(
+        project_id, request_id, ask,
+        [Intent("operate", ask, deliverable="action")],
+    )
+    delivery_tasks.record_selected_action(
+        project_id, request_id, str(state.get("run_id") or ""), req.actionId,
+    )
 
     # Steer the next iteration at the column the user picked.
     target_column = chosen.get("targetColumn")
@@ -1546,7 +1578,8 @@ def _save_socratic(project_id: str, kind: str, result: Any) -> None:
     """
     if store.get_project(project_id) is None:
         raise HTTPException(status_code=404, detail="Project not found")
-    store.save_socratic(project_id, kind, result)
+    payload = result.model_dump() if hasattr(result, "model_dump") else result
+    store.save_socratic(project_id, kind, payload)
 
 
 class SocraticFramingRequest(BaseModel):
@@ -1566,6 +1599,19 @@ class ChallengeHypothesisRequest(BaseModel):
 async def get_socratic_framing(req: SocraticFramingRequest):
     """Generates clarifying Socratic framing questions."""
     from app.engines.socratic_engine import SocraticInquiryEngine
+    from app.engines import delivery_tasks
+    from app.engines.understanding import Intent
+    import uuid
+
+    request_id = ""
+    if req.projectId:
+        if not store.get_project(req.projectId):
+            raise HTTPException(status_code=404, detail="Project not found")
+        request_id = f"framing-{uuid.uuid4().hex[:12]}"
+        delivery_tasks.record_request(
+            req.projectId, request_id, req.objective,
+            [Intent("advise", req.objective, deliverable="socratic")],
+        )
 
     result = SocraticInquiryEngine.generate_socratic_framing(
         objective=req.objective,
@@ -1574,6 +1620,10 @@ async def get_socratic_framing(req: SocraticFramingRequest):
     )
     if req.projectId:
         _save_socratic(req.projectId, "framing", result)
+        delivery_tasks.record_socratic_delivery(
+            req.projectId, request_id, "framing",
+            store.latest_socratic(req.projectId, "framing") or {},
+        )
     return result
 
 
@@ -1581,6 +1631,19 @@ async def get_socratic_framing(req: SocraticFramingRequest):
 async def challenge_hypothesis_endpoint(req: ChallengeHypothesisRequest):
     """Challenges a hypothesis with competing explanations."""
     from app.engines.socratic_engine import SocraticInquiryEngine
+    from app.engines import delivery_tasks
+    from app.engines.understanding import Intent
+    import uuid
+
+    request_id = ""
+    if req.projectId:
+        if not store.get_project(req.projectId):
+            raise HTTPException(status_code=404, detail="Project not found")
+        request_id = f"challenge-{uuid.uuid4().hex[:12]}"
+        delivery_tasks.record_request(
+            req.projectId, request_id, req.hypothesis,
+            [Intent("analyse", req.hypothesis, deliverable="socratic")],
+        )
 
     result = SocraticInquiryEngine.challenge_hypothesis(
         statement=req.hypothesis,
@@ -1588,4 +1651,8 @@ async def challenge_hypothesis_endpoint(req: ChallengeHypothesisRequest):
     )
     if req.projectId:
         _save_socratic(req.projectId, "challenge", result)
+        delivery_tasks.record_socratic_delivery(
+            req.projectId, request_id, "challenge",
+            store.latest_socratic(req.projectId, "challenge") or {},
+        )
     return result

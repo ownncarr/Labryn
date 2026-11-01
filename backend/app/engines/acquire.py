@@ -167,6 +167,10 @@ _SLUG = re.compile(r"[^a-z0-9._-]+")
 class AcquisitionError(RuntimeError):
     """Fetching failed. The message is shown to the user, so it must be plain."""
 
+    def __init__(self, message: str, *, status_code: int | None = None):
+        super().__init__(message)
+        self.status_code = status_code
+
 
 @dataclass
 class Provenance:
@@ -291,6 +295,7 @@ class Candidate:
     why: str = ""
     verified: bool = False
     error: str = ""
+    status_code: int | None = None
     provenance: Optional[Provenance] = None
     profile: dict[str, Any] = field(default_factory=dict)
     #: WHICH REGISTRY ANSWERED, when a registry did. `{}` means no catalog
@@ -331,6 +336,12 @@ def _is_public_address(host: str) -> bool:
     Checked per hop. A hostname that resolves to 169.254.169.254 or 127.0.0.1 is
     how a fetcher becomes a way to read the machine it runs on.
     """
+    if host.replace(".", "").isdigit():
+        try:
+            if str(ipaddress.IPv4Address(host)) != host:
+                return False
+        except ipaddress.AddressValueError:
+            return False
     try:
         infos = socket.getaddrinfo(host, None)
     except socket.gaierror:
@@ -892,7 +903,8 @@ def download(url: str, project_id: str) -> tuple[str, Provenance]:
                 current = str(r.url)
                 if r.status_code >= 400:
                     raise AcquisitionError(
-                        f"The server returned {r.status_code} for that link."
+                        f"The server returned {r.status_code} for that link.",
+                        status_code=r.status_code,
                     )
 
                 ctype = (r.headers.get("content-type") or "").split(";")[0].strip().lower()
@@ -2045,6 +2057,7 @@ def find_all(query: str, project_id: str) -> tuple[list[Candidate], list[Candida
             verified.append(cand)
         except AcquisitionError as e:
             cand.error = str(e)
+            cand.status_code = e.status_code
             _discard(cand)
             failed.append(cand)
         except Exception as e:  # pragma: no cover - unexpected transport failure
@@ -2323,6 +2336,7 @@ def fetch_approved(urls: list[str], project_id: str) -> tuple[list[Candidate], l
             verified.append(cand)
         except AcquisitionError as e:
             cand.error = str(e)
+            cand.status_code = e.status_code
             _discard(cand)
             # A pasted PAGE is a reasonable thing to hand us — people copy the
             # dataset's page, not the export link buried on it. Open it and take
@@ -2433,7 +2447,8 @@ def fetch_source(url: str, project_id: str) -> dict[str, Any]:
         }
     reason = failed[0].error if failed else "Nothing was fetched."
     return {"ok": False, "url": url, "path": "", "name": "", "rowCount": None,
-            "columnCount": None, "provenance": None, "citation": "", "error": reason}
+            "columnCount": None, "provenance": None, "citation": "", "error": reason,
+            "statusCode": failed[0].status_code if failed else None}
 
 
 def open_page(url: str, project_id: Optional[str] = None,

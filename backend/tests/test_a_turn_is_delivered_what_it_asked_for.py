@@ -44,6 +44,20 @@ from tests.test_prompt_compression import (  # noqa: F401
 )
 
 
+def test_explicit_low_cardinality_numeric_column_can_group_a_chart():
+    profile = {"columns": [
+        {"name": "alcohol", "type": "numeric", "distinctCount": 24},
+        {"name": "proline", "type": "numeric", "distinctCount": 27},
+        {"name": "cultivar", "type": "numeric", "distinctCount": 3},
+    ]}
+    assert projects_api._choose_chart_axes(
+        "bar chart of mean proline by cultivar", profile
+    ) == ("cultivar", "proline")
+    assert projects_api._choose_chart_axes(
+        "bar chart of mean proline by alcohol", profile
+    ) == ("alcohol", "proline")
+
+
 # ----------------------------------------------------------- the two domains
 
 NEONWORK = {
@@ -365,7 +379,9 @@ def test_the_control_names_nothing(client, temp_workspace, domain, phrase):
     survive; `histogram` is a documented alias and is not a loss.
     """
     _stage(temp_workspace, domain)
-    body = _say(client, phrase.format(m=domain["measure"], a=domain["axis"]))
+    body = _say(client, phrase.format(
+        m=domain["measure"], a=domain["axis"], other=domain["other"],
+    ))
     assert "no renderer" not in str(body.get("reply") or ""), body.get("reply")
 
 

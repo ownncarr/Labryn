@@ -28,10 +28,11 @@
  *   is not something this editor quietly exports either.
  */
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Check, Loader2, Minus, Plus, RefreshCw } from 'lucide-react';
 
 import GraphCanvas from '@/components/workspace/GraphCanvas';
+import { ChatPanel } from '@/components/workspace/ChatPanel';
 import NodeInspector from '@/components/workspace/NodeInspector';
 import type { GraphEnvelope, NodeEdit } from '@/lib/graph';
 import {
@@ -50,6 +51,13 @@ const ZOOM_STEP = 0.15;
 const ZOOM_MIN = 0.5;
 const ZOOM_MAX = 1.6;
 
+function useLatestRevision() {
+  const ref = useRef<string | null>(null);
+  const read = useCallback(() => ref.current, []);
+  const write = useCallback((value: string) => { ref.current = value; }, []);
+  return useMemo(() => ({ read, write }), [read, write]);
+}
+
 export default function DesignPage() {
   const { activeProject } = useLabryn();
   const projectId = activeProject?.id ?? null;
@@ -62,12 +70,15 @@ export default function DesignPage() {
   const [connectingFrom, setConnectingFrom] = useState<string | null>(null);
   const [zoom, setZoom] = useState(1);
   const [name, setName] = useState('');
+  const [side, setSide] = useState<'chat' | 'node' | 'checks'>('chat');
+  const revision = useLatestRevision();
 
   const load = useCallback(async () => {
     if (!projectId) return;
     setBusy(true);
     try {
       const next = await readGraph(projectId);
+      revision.write(next.revision);
       setData(next);
       setName(next.graph.name);
       setError(null);
@@ -76,11 +87,32 @@ export default function DesignPage() {
     } finally {
       setBusy(false);
     }
-  }, [projectId]);
+  }, [projectId, revision]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    if (!projectId || side !== 'chat') return;
+    const timer = window.setInterval(async () => {
+      const observedRevision = revision.read();
+      try {
+        const next = await readGraph(projectId);
+        if (observedRevision !== revision.read()) return;
+        if (next.revision !== revision.read()) {
+          revision.write(next.revision);
+          setData(next);
+          if (document.activeElement?.getAttribute('aria-label') !== 'Pipeline name') {
+            setName(next.graph.name);
+          }
+        }
+      } catch {
+        return;
+      }
+    }, 2500);
+    return () => window.clearInterval(timer);
+  }, [projectId, side, revision]);
 
   /**
    * Every write goes through here.
@@ -105,14 +137,8 @@ export default function DesignPage() {
    * renders it, every write needs the latest, and a value that must not be a
    * render behind is exactly what a ref is for.
    */
-  const revisionRef = useRef<string | null>(null);
-  useEffect(() => {
-    if (data?.revision) revisionRef.current = data.revision;
-  }, [data?.revision]);
-
-  const mutate = useCallback(
-    async (fn: (rev: string) => Promise<GraphEnvelope>, opts?: { quiet?: boolean }) => {
-      const rev = revisionRef.current;
+  const mutate = async (fn: (rev: string) => Promise<GraphEnvelope>, opts?: { quiet?: boolean }) => {
+      const rev = revision.read();
       if (!rev) return;
       // QUIET WRITES DO NOT RAISE THE BUSY FLAG. A position is not a structural
       // edit: flipping `busy` on every drop disabled the inspector and dimmed
@@ -124,7 +150,7 @@ export default function DesignPage() {
         const next = await fn(rev);
         // Written BEFORE the state update so a write issued from the same tick
         // already sees it.
-        revisionRef.current = next.revision;
+        revision.write(next.revision);
         setData(next);
       } catch (e) {
         if (e instanceof GraphRefused) {
@@ -136,9 +162,7 @@ export default function DesignPage() {
       } finally {
         if (!opts?.quiet) setBusy(false);
       }
-    },
-    [load],
-  );
+    };
 
   const onSelect = (nodeId: string | null) => {
     // A click while connecting is the SECOND half of the gesture: the node
@@ -151,6 +175,7 @@ export default function DesignPage() {
     }
     setConnectingFrom(null);
     setSelected(nodeId);
+    if (nodeId) setSide('node');
     setRefusal(null);
   };
 
@@ -173,7 +198,7 @@ export default function DesignPage() {
 
   return (
     <div className="app-ground flex h-full w-full flex-col gap-2 overflow-hidden p-3 lg:flex-row">
-      <div className="pane flex min-h-0 flex-1 flex-col">
+      <div className="pane flex min-h-0 flex-1 flex-col lg:w-[70%]">
         <div className="pane-header flex shrink-0 flex-wrap items-center gap-2">
           <input
             value={name}
@@ -283,8 +308,25 @@ export default function DesignPage() {
         </div>
       </div>
 
-      <div className="flex min-h-0 flex-col gap-2 lg:w-[22rem] lg:flex-none">
-        <div className="pane min-h-0 flex-1">
+      <div className="pane flex min-h-0 flex-col lg:w-[30%] lg:flex-none">
+        <div className="pane-header flex shrink-0 gap-1">
+          {(['chat', 'node', 'checks'] as const).map((item) => (
+            <button
+              key={item}
+              type="button"
+              onClick={() => setSide(item)}
+              className={`chip-quiet capitalize ${side === item ? 'text-[var(--text-primary)]' : ''}`}
+              aria-pressed={side === item}
+            >
+              {item}
+              {item === 'checks' && data ? ` (${data.problems.length})` : ''}
+            </button>
+          ))}
+        </div>
+        {side === 'chat' ? (
+          <div className="min-h-0 flex-1"><ChatPanel /></div>
+        ) : side === 'node' ? (
+        <div className="min-h-0 flex-1 overflow-y-auto">
           {node && data ? (
             <NodeInspector
               data={data}
@@ -300,10 +342,10 @@ export default function DesignPage() {
               // graph helpers, so what comes back is the same readback every
               // other write on this screen returns.
               onInstruct={async (message) => {
-                const rev = revisionRef.current;
+                const rev = revision.read();
                 if (!rev) return { reply: 'That draft is not loaded yet.', changed: [] };
                 const out = await instructNode(projectId, rev, node.id, message);
-                revisionRef.current = out.revision;
+                revision.write(out.revision);
                 setData(out);
                 return { reply: out.reply, changed: out.changed };
               }}
@@ -322,10 +364,8 @@ export default function DesignPage() {
             </div>
           )}
         </div>
-
-        {/* Every problem, never summarised into a count alone. These sentences
-            are the design-time refusal that stops a node failing unattended. */}
-        <div className="pane min-h-0 flex-[1.1]">
+        ) : (
+        <div className="min-h-0 flex-1">
           <div className="flex h-full min-h-0 flex-col">
             <div className="pane-header flex shrink-0 items-center gap-2">
               <span className="t-sm font-medium text-[var(--text-secondary)]">
@@ -352,6 +392,7 @@ export default function DesignPage() {
             </div>
           </div>
         </div>
+        )}
       </div>
     </div>
   );

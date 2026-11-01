@@ -4,6 +4,27 @@ from typing import Any, Optional
 from app.config import settings
 
 
+def visible_root_output(project_id: str, path: Path) -> bool:
+    """Expose recorded result files written at the workspace root, not internals."""
+    from app import store
+    from app.engines import boundaries
+
+    root = (settings.WORKSPACE_ROOT / project_id).resolve()
+    if path.parent != root or path.name.startswith(".") or path.is_symlink():
+        return False
+    if path.suffix.lower() not in {".csv", ".tsv", ".png"}:
+        return False
+    if path.name not in store.authored_by_earlier_runs(project_id):
+        return False
+    if path.suffix.lower() == ".png":
+        try:
+            with path.open("rb") as image:
+                return image.read(8) == b"\x89PNG\r\n\x1a\n"
+        except OSError:
+            return False
+    return not boundaries.holds_source(boundaries.head_text(path) or "")
+
+
 class ArtifactEngine:
     """Manages the persistent workspace filesystem, dataset lineage, and reproducibility scripts."""
 
@@ -165,6 +186,24 @@ class ArtifactEngine:
                 "files": state_files,
                 "exportable": False,
             })
+        from app import store
+        from app.engines import delivery_tasks
+
+        provenance = store.authored_file_provenance(self.project_id)
+        requests = {
+            details["run"]: delivery_tasks.request_for_run(self.project_id, details["run"])
+            for details in provenance.values()
+        }
+        outputs = [
+            {"name": path.name, "path": path.name, "size": path.stat().st_size,
+             **provenance[path.name],
+             "requestMessageId": requests[provenance[path.name]["run"]] or None}
+            for path in sorted(self.project_dir.iterdir())
+            if path.is_file() and path.name in provenance
+            and visible_root_output(self.project_id, path)
+        ]
+        if outputs:
+            tree.append({"folder": "generated outputs", "files": outputs, "exportable": True})
         for folder_name, folder_path in self.dirs.items():
             if folder_name not in self.EXPORTABLE:
                 continue
