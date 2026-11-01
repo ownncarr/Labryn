@@ -9,6 +9,7 @@ import {
   BrainCircuit,
   Check,
   ChevronRight,
+  Cloud,
   Cpu,
   DatabaseZap,
   GitBranch,
@@ -276,8 +277,8 @@ export default function Home() {
           </a>
 
           <div className="hidden items-center gap-1 rounded-full border border-white/[0.08] bg-white/[0.035] p-1 text-[0.72rem] font-medium uppercase tracking-[0.12em] text-slate-400 lg:flex">
-            {["Harness", "Product", "Moonshot", "Access"].map((item) => (
-              <a key={item} href={`#${item.toLowerCase()}`} className="rounded-full px-4 py-2 transition hover:bg-white/[0.07] hover:text-white">
+            {["Harness", "Run locally", "Product", "Moonshot", "Access"].map((item) => (
+              <a key={item} href={`#${item.toLowerCase().replaceAll(" ", "-")}`} className="rounded-full px-4 py-2 transition hover:bg-white/[0.07] hover:text-white">
                 {item}
               </a>
             ))}
@@ -297,7 +298,7 @@ export default function Home() {
           </motion.h1>
 
           <motion.p {...fadeUp} transition={{ ...fadeUp.transition, delay: 0.14 }} className="mt-7 max-w-2xl text-lg leading-8 text-slate-400 sm:text-xl">
-            Labrynn is an autonomous research environment for reproducible work: reproduce papers, build datasets, run experiments, train models, verify claims, and preserve every step behind the answer.
+            Labrynn is a local first autonomous research environment for reproducible work: reproduce papers, build datasets, run experiments, train models, verify claims, and preserve every step behind the answer.
           </motion.p>
 
           <motion.div {...fadeUp} transition={{ ...fadeUp.transition, delay: 0.21 }} className="mt-9 flex flex-col gap-3 sm:flex-row">
@@ -310,6 +311,11 @@ export default function Home() {
               <Play className="size-4" />
             </a>
           </motion.div>
+
+          <motion.a {...fadeUp} transition={{ ...fadeUp.transition, delay: 0.25 }} href="#run-locally" className="mt-6 inline-flex items-center gap-2 text-sm font-medium text-cyan-100 transition hover:text-white">
+            Choose Labrynn tokens or run locally with Ollama
+            <ArrowRight className="size-4" />
+          </motion.a>
 
           <motion.div {...fadeUp} transition={{ ...fadeUp.transition, delay: 0.28 }} className="mt-10 grid max-w-xl grid-cols-3 gap-3">
             {[
@@ -429,6 +435,47 @@ export default function Home() {
             </div>
           </div>
         </motion.div>
+      </section>
+
+      <section id="run-locally" className="mx-auto w-full max-w-[1500px] scroll-mt-20 px-5 py-20 sm:px-8">
+        <div className="mb-10 flex flex-col justify-between gap-6 border-b border-white/[0.08] pb-7 lg:flex-row lg:items-end">
+          <div>
+            <p className="eyebrow">Choose how Labrynn runs</p>
+            <h2 className="max-w-3xl text-4xl font-semibold tracking-[-0.055em] text-white sm:text-6xl">
+              Your research. Your choice of model.
+            </h2>
+          </div>
+          <p className="max-w-xl text-base leading-7 text-slate-400">
+            Use Labrynn-provided model tokens for a quick start, or bring the model onto your own machine. The research harness stays the same.
+          </p>
+        </div>
+
+        <div className="grid gap-4 lg:grid-cols-2">
+          <article className="glass-card flex min-h-80 flex-col rounded-[2rem] p-7 sm:p-9">
+            <div className="mb-10 flex size-12 items-center justify-center rounded-2xl border border-white/10 bg-white/[0.06] text-slate-200">
+              <Cloud className="size-6" />
+            </div>
+            <p className="mb-3 font-mono text-xs uppercase tracking-[0.16em] text-slate-500">Labrynn tokens</p>
+            <h3 className="text-3xl font-semibold tracking-[-0.05em] text-white">Start without model setup.</h3>
+            <p className="mt-4 max-w-lg text-base leading-7 text-slate-400">
+              Use model access provided by Labrynn. Your files and research state remain in your local workspace; the hosted model receives the context needed for each request.
+            </p>
+          </article>
+          <article className="glass-card relative flex min-h-80 flex-col overflow-hidden rounded-[2rem] border-cyan-200/25 p-7 sm:p-9">
+            <div className="pointer-events-none absolute -right-20 -top-24 size-72 rounded-full bg-cyan-300/[0.1] blur-3xl" />
+            <div className="relative mb-10 flex size-12 items-center justify-center rounded-2xl border border-cyan-200/20 bg-cyan-200/10 text-cyan-100">
+              <Cpu className="size-6" />
+            </div>
+            <p className="relative mb-3 font-mono text-xs uppercase tracking-[0.16em] text-cyan-100/70">Fully local</p>
+            <h3 className="relative text-3xl font-semibold tracking-[-0.05em] text-white">Run the whole lab on your machine.</h3>
+            <p className="relative mt-4 max-w-lg text-base leading-7 text-slate-400">
+              Connect Ollama or another local model server. Inference, scripts, datasets, evidence, and artifacts stay on your device, with no hosted model API required.
+            </p>
+          </article>
+        </div>
+        <p className="mt-5 text-sm text-slate-500">
+          Labrynn-provided tokens and Ollama-only inference are in development. Fetching external sources still requires internet access.
+        </p>
       </section>
 
       <section id="product" className="mx-auto w-full max-w-[1500px] px-5 py-20 sm:px-8">
@@ -610,33 +657,6 @@ export default function Home() {
           ))}
         </div>
 
-        <div className="glass-card mt-4 grid overflow-hidden rounded-[2rem] lg:grid-cols-[1.1fr_0.9fr]">
-          <div className="p-7 sm:p-10">
-            <p className="eyebrow">Local execution</p>
-            <h3 className="mt-4 max-w-2xl text-3xl font-semibold tracking-[-0.05em] text-white sm:text-5xl">
-              Keep the model and the lab on your machine.
-            </h3>
-            <p className="mt-5 max-w-2xl text-base leading-8 text-slate-400">
-              Labrynn keeps datasets, code execution, artifacts, and research state local. With Ollama integration, model inference can run on your machine too, without sending prompts or papers to a hosted model API.
-            </p>
-            <p className="mt-5 text-sm text-slate-500">
-              Ollama integration is in development. Fetching external sources still requires a network connection.
-            </p>
-          </div>
-          <div className="flex flex-col justify-center gap-3 border-t border-white/[0.08] bg-black/20 p-7 font-mono text-sm lg:border-l lg:border-t-0 lg:p-10">
-            {[
-              ["01", "Your files and research state", "on device"],
-              ["02", "Scripts and experiments", "on device"],
-              ["03", "Ollama model inference", "on device"],
-            ].map(([number, label, location]) => (
-              <div key={number} className="flex items-center gap-4 rounded-xl border border-white/[0.08] bg-white/[0.035] px-4 py-3">
-                <span className="text-cyan-100/70">{number}</span>
-                <span className="min-w-0 flex-1 text-slate-200">{label}</span>
-                <span className="shrink-0 text-xs text-slate-500">{location}</span>
-              </div>
-            ))}
-          </div>
-        </div>
       </section>
 
       <section id="access" className="mx-auto w-full max-w-[1500px] px-5 py-20 pb-28 sm:px-8">
